@@ -1,5 +1,7 @@
 import os
-import sqlite3
+import psycopg2
+from psycopg2.extras import DictCursor
+from contextlib import contextmanager
 from functools import wraps
 from datetime import datetime, timedelta, timezone, date
 from threading import Lock
@@ -17,7 +19,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-this-secret-key")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
-DATABASE = os.environ.get("DATABASE_PATH", "football.db")
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 FOOTBALL_API_KEY = os.environ.get("FOOTBALL_API_KEY", "").strip()
 API_BASE = "https://api.football-data.org/v4"
 COMPETITION = "PL"
@@ -25,31 +27,38 @@ COMPETITION = "PL"
 _api_cache = {}
 _api_lock = Lock()
 API_CACHE_SECONDS = 900
-
-
+  
+@contextmanager
 def get_db():
-    folder = os.path.dirname(DATABASE)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    db = sqlite3.connect(DATABASE)
-    db.row_factory = sqlite3.Row
-    return db
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is missing from Render.")
+    conn = psycopg2.connect(
+        DATABASE_URL,
+        cursor_factory=DictCursor
+    )
+    try:
+        with conn:
+            with conn.cursor() as db:
+                yield db
+    finally:
+        conn.close()
 
 
 def init_db():
     with get_db() as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 username TEXT UNIQUE NOT NULL,
                 email TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'viewer'
             )
         """)
+
         db.execute("""
             CREATE TABLE IF NOT EXISTS matches (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 home_team TEXT NOT NULL,
                 away_team TEXT NOT NULL,
                 home_score INTEGER NOT NULL,
@@ -57,34 +66,35 @@ def init_db():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+
         db.execute("""
             CREATE TABLE IF NOT EXISTS follows (
-                user_id INTEGER NOT NULL,
-                team_id INTEGER NOT NULL,
+                user_id BIGINT NOT NULL REFERENCES users(id),
+                team_id BIGINT NOT NULL,
                 team_name TEXT NOT NULL,
                 crest TEXT,
-                PRIMARY KEY (user_id, team_id),
-                FOREIGN KEY(user_id) REFERENCES users(id)
+                PRIMARY KEY (user_id, team_id)
             )
         """)
+
         db.execute("""
             CREATE TABLE IF NOT EXISTS predictions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                match_id INTEGER NOT NULL,
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL REFERENCES users(id),
+                match_id BIGINT NOT NULL,
                 home_team TEXT NOT NULL,
                 away_team TEXT NOT NULL,
                 kickoff TEXT,
                 pick TEXT NOT NULL CHECK(pick IN ('HOME', 'DRAW', 'AWAY')),
                 points INTEGER,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(user_id, match_id),
-                FOREIGN KEY(user_id) REFERENCES users(id)
+                UNIQUE(user_id, match_id)
             )
         """)
+
         db.execute("""
             CREATE TABLE IF NOT EXISTS news (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 title TEXT NOT NULL,
                 body TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -93,21 +103,29 @@ def init_db():
 
         admin_username = os.environ.get("ADMIN_USERNAME")
         admin_password = os.environ.get("ADMIN_PASSWORD")
+
         if admin_username and admin_password:
             existing = db.execute(
-                "SELECT id FROM users WHERE username = ?", (admin_username,)
+                "SELECT id FROM users WHERE username = %s",
+                (admin_username,)
             ).fetchone()
+
             if not existing:
                 db.execute(
                     """INSERT INTO users
                        (username, email, password_hash, role)
-                       VALUES (?, ?, ?, 'admin')""",
-                    (admin_username, f"{admin_username}@football.local",
-                     generate_password_hash(admin_password))
+                       VALUES (%s, %s, %s, 'admin')""",
+                    (
+                        admin_username,
+                        f"{admin_username}@football.local",
+                        generate_password_hash(admin_password)
+                    )
                 )
 
 
 init_db()
+
+
 
 
 def login_required(view):
@@ -195,10 +213,10 @@ def sync_prediction_scores(matches):
             )
             db.execute("""
                 UPDATE predictions
-                   SET points = CASE WHEN pick = ? AND ? = 'DRAW' THEN 1
-                                     WHEN pick = ? AND ? != 'DRAW' THEN 3
+                   SET points = CASE WHEN pick = %s AND %s = 'DRAW' THEN 1
+                                     WHEN pick = %s AND %s != 'DRAW' THEN 3
                                      ELSE 0 END
-                 WHERE match_id = ? AND points IS NULL
+                 WHERE match_id = %s AND points IS NULL
             """, (actual, actual, actual, actual, match["id"]))
 
 
@@ -400,7 +418,7 @@ def predictions():
                 db.execute("""
                     INSERT INTO predictions
                     (user_id, match_id, home_team, away_team, kickoff, pick, points)
-                    VALUES (?, ?, ?, ?, ?, ?, NULL)
+                    VALUES (%s, %s, %s, %s, %s, %s, NULL)
                     ON CONFLICT(user_id, match_id) DO UPDATE SET
                     pick=excluded.pick, home_team=excluded.home_team,
                     away_team=excluded.away_team, kickoff=excluded.kickoff,
@@ -412,7 +430,7 @@ def predictions():
 
     with get_db() as db:
         mine = db.execute(
-            "SELECT * FROM predictions WHERE user_id=? ORDER BY kickoff",
+            "SELECT * FROM predictions WHERE user_id=%s ORDER BY kickoff",
             (session["user_id"],)
         ).fetchall()
         leaderboard = db.execute("""
@@ -475,8 +493,9 @@ def clubs():
         if team:
             with get_db() as db:
                 db.execute("""
-                    INSERT OR REPLACE INTO follows(user_id,team_id,team_name,crest)
-                    VALUES(?,?,?,?)
+                    INSERT INTO follows(user_id,team_id,team_name,crest)
+                    VALUES(%s,%s,%s,%s)
+                    ON CONFLICT (user_id, team_id) DO UPDATE SET team_name = EXCLUDED.team_name,crest = EXCLUDED.crest
                 """, (session["user_id"], team["id"], team["name"], team.get("crest")))
             flash(f"You are now following {team['name']}.", "success")
         else:
@@ -484,7 +503,7 @@ def clubs():
         return redirect(url_for("clubs"))
     with get_db() as db:
         followed = db.execute(
-            "SELECT * FROM follows WHERE user_id=? ORDER BY team_name",
+            "SELECT * FROM follows WHERE user_id=%s ORDER BY team_name",
             (session["user_id"],)
         ).fetchall()
     followed_ids = {t["team_id"] for t in followed}
@@ -531,7 +550,7 @@ def clubs():
 @login_required
 def unfollow(team_id):
     with get_db() as db:
-        db.execute("DELETE FROM follows WHERE user_id=? AND team_id=?",
+        db.execute("DELETE FROM follows WHERE user_id=%s AND team_id=%s",
                    (session["user_id"], team_id))
     flash("Club removed from your followed teams.", "success")
     return redirect(url_for("clubs"))
@@ -556,13 +575,13 @@ def news_page():
 @login_required
 def profile():
     with get_db() as db:
-        user = db.execute("SELECT username,email,role FROM users WHERE id=?",
+        user = db.execute("SELECT username,email,role FROM users WHERE id=%s",
                           (session["user_id"],)).fetchone()
-        followed = db.execute("SELECT team_name FROM follows WHERE user_id=? ORDER BY team_name",
+        followed = db.execute("SELECT team_name FROM follows WHERE user_id=%s ORDER BY team_name",
                               (session["user_id"],)).fetchall()
-        score = db.execute("SELECT COALESCE(SUM(points),0) FROM predictions WHERE user_id=?",
+        score = db.execute("SELECT COALESCE(SUM(points),0) FROM predictions WHERE user_id=%s",
                            (session["user_id"],)).fetchone()[0]
-        count = db.execute("SELECT COUNT(*) FROM predictions WHERE user_id=?",
+        count = db.execute("SELECT COUNT(*) FROM predictions WHERE user_id=%s",
                            (session["user_id"],)).fetchone()[0]
     content = """
     <section class="panel"><h2>My Football Hub profile</h2>
@@ -585,7 +604,7 @@ def admin():
         body = request.form.get("body", "").strip()
         if title and body:
             with get_db() as db:
-                db.execute("INSERT INTO news(title,body) VALUES(?,?)", (title[:140], body[:5000]))
+                db.execute("INSERT INTO news(title,body) VALUES(%s,%s)", (title[:140], body[:5000]))
             flash("News article published.", "success")
         else:
             flash("Enter both a title and news text.", "error")
@@ -624,7 +643,7 @@ def admin():
 @admin_required
 def delete_news(news_id):
     with get_db() as db:
-        db.execute("DELETE FROM news WHERE id=?", (news_id,))
+        db.execute("DELETE FROM news WHERE id=%s", (news_id,))
     flash("News article deleted.", "success")
     return redirect(url_for("admin"))
 
@@ -641,12 +660,12 @@ def register():
             try:
                 with get_db() as db:
                     db.execute(
-                        "INSERT INTO users (username,email,password_hash,role) VALUES (?,?,?,'viewer')",
+                        "INSERT INTO users (username,email,password_hash,role) VALUES (%s,%s,%s,'viewer')",
                         (username, email, generate_password_hash(password))
                     )
                 flash("Account created. You can now log in.", "success")
                 return redirect(url_for("login"))
-            except sqlite3.IntegrityError:
+            except psycopg2.IntegrityError:
                 flash("That username or email is already registered.", "error")
     content = """
     <section class="panel auth"><h2>Create your account</h2>
@@ -666,7 +685,7 @@ def login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         with get_db() as db:
-            user = db.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+            user = db.execute("SELECT * FROM users WHERE username=%s", (username,)).fetchone()
         if user and check_password_hash(user["password_hash"], password):
             session.clear()
             session.permanent = True
@@ -697,7 +716,7 @@ def logout():
 @admin_required
 def delete_match(match_id):
     with get_db() as db:
-        db.execute("DELETE FROM matches WHERE id=?", (match_id,))
+        db.execute("DELETE FROM matches WHERE id=%s", (match_id,))
     flash("Manual match result deleted.", "success")
     return redirect(url_for("admin"))
 
