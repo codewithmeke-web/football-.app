@@ -452,12 +452,12 @@ def predictions():
         """).fetchall()
     my_picks = {p["match_id"]: p for p in mine}
     search_query = request.args.get("search", "").strip()
-filtered_mine = [
+    filtered_mine = [
     p for p in mine
     if search_query.lower() in
     (p["home_team"] + " " + p["away_team"]).lower()
-]
-recent_mine = filtered_mine[:5]
+    ]
+    recent_mine = filtered_mine[:5]
     content = """
     <section class="panel"><h2>🎯 Fantasy match predictions</h2>
     <p>Choose the home win, draw or away win before kick-off. Correct win/loss outcome = 3 points.
