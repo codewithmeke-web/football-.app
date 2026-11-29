@@ -303,24 +303,54 @@ padding:12px 0;border-bottom:1px solid #294457}
 .crest{width:28px;height:28px;object-fit:contain}
 .tag{display:inline-block;padding:5px 8px;border-radius:20px;background:#193d50;color:#bcebd4;font-size:11px}
 .news{white-space:pre-wrap;line-height:1.55;color:#d5e2eb}
+.bottom-nav{
+position:fixed;
+bottom:0;
+left:0;
+width:100%;
+z-index:9999;
+display:grid;
+grid-template-columns:repeat(5,1fr);
+background:#0c2031;
+border-top:1px solid var(--line);
+padding:10px 4% calc(10px + env(safe-area-inset-bottom));
+}
+.bottom-nav a{
+display:flex;
+flex-direction:column;
+align-items:center;
+justify-content:center;
+gap:5px;
+color:#dce8f1;
+text-decoration:none;
+font-size:11px;
+font-weight:700;
+margin:0;
+}
+.bottom-nav a.active{color:var(--green)}
+.bottom-nav .nav-icon{font-size:20px}
+body{padding-bottom:90px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:205px;padding:20px}
 nav{padding:13px 4%}.wrap{width:94%}nav a{margin:4px}}
 </style>
 </head>
 <body>
-<nav>
- <a class="brand" href="{{ url_for('home') }}">⚽ FOOTBALL <span>HUB</span></a>
- <div>
-  <a href="{{ url_for('home') }}">Home</a>
-  <a href="{{ url_for('fixtures') }}">Matches</a>
-  <a href="{{ url_for('predictions') }}">Fantasy</a>
-  <a href="{{ url_for('leagues') }}">League</a>
-  <a href="{{ url_for('settings') }}">Settings</a>
-  {% if session.get('user_id') %}
-  {% else %}
-   <a href="{{ url_for('login') }}">Login</a><a href="{{ url_for('register') }}">Sign up</a>
-  {% endif %}
- </div>
+ <nav class="bottom-nav">
+ <a href="{{ url_for('home') }}" class="{% if request.endpoint == 'home' %}active{% endif %}">
+  <span class="nav-icon">⌂</span><span>Home</span>
+ </a>
+ <a href="{{ url_for('fixtures') }}" class="{% if request.endpoint == 'fixtures' %}active{% endif %}">
+  <span class="nav-icon">⚽</span><span>Matches</span>
+ </a>
+ <a href="{{ url_for('predictions') }}" class="{% if request.endpoint == 'predictions' %}active{% endif %}">
+  <span class="nav-icon">🏆</span><span>Fantasy</span>
+ </a>
+ <a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues', 'league_detail', 'join_league') %}active{% endif %}">
+  <span class="nav-icon">👥</span><span>League</span>
+ </a>
+ <a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings', 'profile') %}active{% endif %}">
+  <span class="nav-icon">⚙️</span><span>Settings</span>
+ </a>
 </nav>
 <div class="wrap">
  {% with messages = get_flashed_messages(with_categories=true) %}
