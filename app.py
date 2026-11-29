@@ -440,7 +440,7 @@ def predictions():
 
     with get_db() as db:
         mine = db.execute(
-            "SELECT * FROM predictions WHERE user_id=%s ORDER BY kickoff",
+            "SELECT * FROM predictions WHERE user_id=%s ORDER BY kickoff DESC",
             (session["user_id"],)
         ).fetchall()
         leaderboard = db.execute("""
@@ -451,6 +451,13 @@ def predictions():
             LIMIT 20
         """).fetchall()
     my_picks = {p["match_id"]: p for p in mine}
+    search_query = request.args.get("search", "").strip()
+filtered_mine = [
+    p for p in mine
+    if search_query.lower() in
+    (p["home_team"] + " " + p["away_team"]).lower()
+]
+recent_mine = filtered_mine[:5]
     content = """
     <section class="panel"><h2>🎯 Fantasy match predictions</h2>
     <p>Choose the home win, draw or away win before kick-off. Correct win/loss outcome = 3 points.
@@ -475,7 +482,11 @@ def predictions():
     </section>
     <div class="grid">
      <section class="panel"><h2>My predictions</h2>
-      {% for p in mine %}<div class="result"><span>{{ p.home_team }} v {{ p.away_team }}<br><span class="small">{{ p.kickoff or '' }}</span></span>
+     <form method="get">
+<input name="search" placeholder="Search team name..." value="{{ search_query }}">
+<button type="submit">Search</button>
+</form>
+      {% for p in recent_mine %}<div class="result"><span>{{ p.home_team }} v {{ p.away_team }}<br><span class="small">{{ p.kickoff or '' }}</span></span>
       <span class="tag">{{ p.pick }} · {{ p.points if p.points is not none else 'Pending' }}</span></div>
       {% else %}<p class="small">You have not made any predictions yet.</p>{% endfor %}
      </section>
@@ -486,8 +497,8 @@ def predictions():
     </div>
     """
     return page("Fantasy", content, future=future, mine=mine,
-                my_picks=my_picks, leaderboard=leaderboard, error=error)
-
+            my_picks=my_picks, leaderboard=leaderboard, error=error,
+            recent_mine=recent_mine, search_query=search_query)
 
 @app.route("/clubs", methods=["GET", "POST"])
 @login_required
