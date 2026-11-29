@@ -104,35 +104,35 @@ def init_db():
                 body TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
-        """) 
+        """)
+        
+        admin_username = os.environ.get("ADMIN_USERNAME")
+        admin_password = os.environ.get("ADMIN_PASSWORD")
 
-admin_username = os.environ.get("ADMIN_USERNAME")
-admin_password = os.environ.get("ADMIN_PASSWORD")
+        if admin_username and admin_password:
+            existing = db.execute(
+                "SELECT id FROM users WHERE username = %s",
+                (admin_username,)
+            ).fetchone()
 
-if admin_username and admin_password:
-    existing = db.execute(
-        "SELECT id FROM users WHERE username = %s",
-        (admin_username,)
-    ).fetchone()
-
-    if existing:
-        db.execute(
-            """UPDATE users
-               SET password_hash = %s, role = 'admin'
-               WHERE username = %s""",
-            (generate_password_hash(admin_password), admin_username)
-        )
-    else:
-        db.execute(
-            """INSERT INTO users
-               (username, email, password_hash, role)
-               VALUES (%s, %s, %s, 'admin')""",
-            (
-                admin_username,
-                f"{admin_username}@football.local",
-                generate_password_hash(admin_password)
-            )
-        )
+            if existing:
+                db.execute(
+                    """UPDATE users
+                       SET password_hash = %s, role = 'admin'
+                       WHERE username = %s""",
+                    (generate_password_hash(admin_password), admin_username)
+                )
+            else:
+                db.execute(
+                    """INSERT INTO users
+                       (username, email, password_hash, role)
+                       VALUES (%s, %s, %s, 'admin')""",
+                    (
+                        admin_username,
+                        f"{admin_username}@football.local",
+                        generate_password_hash(admin_password)
+                    )
+                )
 
 
 init_db()
