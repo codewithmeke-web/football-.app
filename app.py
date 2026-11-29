@@ -27,6 +27,11 @@ COMPETITION = "PL"
 _api_cache = {}
 _api_lock = Lock()
 API_CACHE_SECONDS = 900
+
+class ReturningDictCursor(DictCursor):
+    def execute(self, query, vars=None):
+        super().execute(query, vars)
+        return self
   
 @contextmanager
 def get_db():
@@ -34,7 +39,7 @@ def get_db():
         raise RuntimeError("DATABASE_URL is missing from Render.")
     conn = psycopg2.connect(
         DATABASE_URL,
-        cursor_factory=DictCursor
+        cursor_factory=ReturningDictCursor
     )
     try:
         with conn:
