@@ -1,4 +1,5 @@
 import os
+import secrets
 import psycopg2
 from psycopg2.extras import DictCursor
 from contextlib import contextmanager
@@ -103,6 +104,26 @@ def init_db():
                 title TEXT NOT NULL,
                 body TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS leagues (
+                id BIGSERIAL PRIMARY KEY,
+                name TEXT NOT NULL,
+                owner_id BIGINT NOT NULL REFERENCES users(id),
+                visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
+                invite_code TEXT UNIQUE NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS league_members (
+                league_id BIGINT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (league_id, user_id)
             )
         """)
         
@@ -291,14 +312,11 @@ nav{padding:13px 4%}.wrap{width:94%}nav a{margin:4px}}
  <a class="brand" href="{{ url_for('home') }}">⚽ FOOTBALL <span>HUB</span></a>
  <div>
   <a href="{{ url_for('home') }}">Home</a>
-  <a href="{{ url_for('fixtures') }}">Fixtures</a>
+  <a href="{{ url_for('fixtures') }}">Matches</a>
   <a href="{{ url_for('predictions') }}">Fantasy</a>
-  <a href="{{ url_for('clubs') }}">Clubs</a>
-  <a href="{{ url_for('news_page') }}">News</a>
+  <a href="{{ url_for('leagues') }}">League</a>
+  <a href="{{ url_for('settings') }}">Settings</a>
   {% if session.get('user_id') %}
-   <a href="{{ url_for('profile') }}">My profile</a>
-   {% if session.get('role') == 'admin' %}<a href="{{ url_for('admin') }}">Admin</a>{% endif %}
-   <a href="{{ url_for('logout') }}">Logout</a>
   {% else %}
    <a href="{{ url_for('login') }}">Login</a><a href="{{ url_for('register') }}">Sign up</a>
   {% endif %}
@@ -575,7 +593,139 @@ def unfollow(team_id):
                    (session["user_id"], team_id))
     flash("Club removed from your followed teams.", "success")
     return redirect(url_for("clubs"))
+    
+@app.route("/leagues", methods=["GET", "POST"])
+@login_required
+def leagues():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        visibility = request.form.get("visibility", "public")
 
+        if len(name) < 3 or len(name) > 40:
+            flash("League name must be between 3 and 40 characters.", "error")
+            return redirect(url_for("leagues"))
+
+        if visibility not in ("public", "private"):
+            flash("Please choose a valid league type.", "error")
+            return redirect(url_for("leagues"))
+
+        invite_code = secrets.token_urlsafe(8)
+
+        with get_db() as db:
+            league = db.execute("""
+                INSERT INTO leagues (name, owner_id, visibility, invite_code)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id
+            """, (name, session["user_id"], visibility, invite_code)).fetchone()
+
+            db.execute("""
+                INSERT INTO league_members (league_id, user_id)
+                VALUES (%s, %s)
+            """, (league["id"], session["user_id"]))
+
+        flash("Your league has been created!", "success")
+        return redirect(url_for("league_detail", league_id=league["id"]))
+
+    with get_db() as db:
+        my_leagues = db.execute("""
+            SELECT l.*,
+                (SELECT COUNT(*) FROM league_members lm
+                 WHERE lm.league_id = l.id) AS member_count,
+                (
+                    SELECT COUNT(*) + 1
+                    FROM league_members other
+                    WHERE other.league_id = l.id
+                    AND (
+                        SELECT COALESCE(SUM(points), 0)
+                        FROM predictions
+                        WHERE user_id = other.user_id
+                    ) > (
+                        SELECT COALESCE(SUM(points), 0)
+                        FROM predictions
+                        WHERE user_id = %s
+                    )
+                ) AS my_rank
+            FROM leagues l
+            JOIN league_members mine ON mine.league_id = l.id
+            WHERE mine.user_id = %s
+            ORDER BY l.created_at DESC
+        """, (session["user_id"], session["user_id"])).fetchall()
+
+        public_leagues = db.execute("""
+            SELECT l.*,
+                (SELECT COUNT(*) FROM league_members lm
+                 WHERE lm.league_id = l.id) AS member_count
+            FROM leagues l
+            WHERE l.visibility = 'public'
+            AND NOT EXISTS (
+                SELECT 1 FROM league_members lm
+                WHERE lm.league_id = l.id AND lm.user_id = %s
+            )
+            ORDER BY l.created_at DESC
+        """, (session["user_id"],)).fetchall()
+
+    content = """
+    <section class="panel">
+        <h2>🏆 My Leagues</h2>
+        <p class="small">Create your own competition or join a league with friends.</p>
+
+        <form method="post">
+            <label>League name</label>
+            <input name="name" maxlength="40" minlength="3"
+                   placeholder="Enter league name" required>
+
+            <label>League type</label>
+            <select name="visibility" required>
+                <option value="public">Public league</option>
+                <option value="private">Private league</option>
+            </select>
+
+            <button type="submit">+ Create League</button>
+        </form>
+    </section>
+
+    <section class="panel">
+        <h2>My Leagues</h2>
+        {% for league in my_leagues %}
+            <div class="result">
+                <div>
+                    <b>{{ league.name }}</b><br>
+                    <span class="small">
+                        {{ league.visibility|title }} ·
+                        {{ league.member_count }} members ·
+                        Your position: #{{ league.my_rank }}
+                    </span>
+                </div>
+                <a class="btn" href="{{ url_for('league_detail', league_id=league.id) }}">
+                    Open
+                </a>
+            </div>
+        {% else %}
+            <p class="small">You have not joined any leagues yet.</p>
+        {% endfor %}
+    </section>
+
+    <section class="panel">
+        <h2>🌍 Discover Public Leagues</h2>
+        {% for league in public_leagues %}
+            <div class="result">
+                <div>
+                    <b>{{ league.name }}</b><br>
+                    <span class="small">{{ league.member_count }} members</span>
+                </div>
+                <form method="post"
+                      action="{{ url_for('join_league', invite_code=league.invite_code) }}">
+                    <button type="submit">Join</button>
+                </form>
+            </div>
+        {% else %}
+            <p class="small">No public leagues available to join right now.</p>
+        {% endfor %}
+    </section>
+    """
+    return page("Leagues", content,
+                my_leagues=my_leagues,
+                public_leagues=public_leagues)
 
 @app.route("/news")
 def news_page():
@@ -590,7 +740,208 @@ def news_page():
     </section>
     """
     return page("News", content, news=news)
+    
+@app.route("/league/join/<invite_code>", methods=["GET", "POST"])
+@login_required
+def join_league(invite_code):
+    with get_db() as db:
+        league = db.execute(
+            "SELECT id FROM leagues WHERE invite_code = %s",
+            (invite_code,)
+        ).fetchone()
 
+        if not league:
+            flash("This league invitation link is invalid.", "error")
+            return redirect(url_for("leagues"))
+
+        db.execute("""
+            INSERT INTO league_members (league_id, user_id)
+            VALUES (%s, %s)
+            ON CONFLICT (league_id, user_id) DO NOTHING
+        """, (league["id"], session["user_id"]))
+
+    flash("You have joined the league!", "success")
+    return redirect(url_for("league_detail", league_id=league["id"]))
+
+
+@app.route("/league/<int:league_id>")
+@login_required
+def league_detail(league_id):
+    page_number = request.args.get("page", 1, type=int)
+    page_number = max(1, page_number)
+    offset = (page_number - 1) * 100
+
+    tab = request.args.get("tab", "leaderboard")
+    if tab not in ("leaderboard", "my-predictions"):
+        tab = "leaderboard"
+
+    with get_db() as db:
+        league = db.execute("""
+            SELECT l.*, u.username AS owner_name
+            FROM leagues l
+            JOIN users u ON u.id = l.owner_id
+            WHERE l.id = %s
+        """, (league_id,)).fetchone()
+
+        if not league:
+            abort(404)
+
+        membership = db.execute("""
+            SELECT 1 FROM league_members
+            WHERE league_id = %s AND user_id = %s
+        """, (league_id, session["user_id"])).fetchone()
+
+        if not membership:
+            if league["visibility"] == "public":
+                flash("Join this public league to view its details.", "warning")
+                return redirect(url_for("leagues"))
+            abort(403)
+
+        total_members = db.execute("""
+            SELECT COUNT(*) FROM league_members
+            WHERE league_id = %s
+        """, (league_id,)).fetchone()[0]
+
+        leaderboard = db.execute("""
+            SELECT u.username,
+                   COALESCE(SUM(p.points), 0) AS points,
+                   COUNT(p.id) AS predictions
+            FROM league_members lm
+            JOIN users u ON u.id = lm.user_id
+            LEFT JOIN predictions p ON p.user_id = lm.user_id
+            WHERE lm.league_id = %s
+            GROUP BY u.id, u.username
+            ORDER BY points DESC, predictions DESC, u.username
+            LIMIT 100 OFFSET %s
+        """, (league_id, offset)).fetchall()
+
+        my_predictions = db.execute("""
+            SELECT p.*
+            FROM predictions p
+            JOIN league_members lm ON lm.user_id = p.user_id
+            WHERE lm.league_id = %s
+              AND p.user_id = %s
+            ORDER BY p.kickoff DESC
+        """, (league_id, session["user_id"])).fetchall()
+
+    invite_link = url_for(
+        "join_league",
+        invite_code=league["invite_code"],
+        _external=True
+    )
+
+    content = """
+    <section class="panel">
+        <h2>🏆 {{ league.name }}</h2>
+        <p class="small">
+            {{ league.visibility|title }} league ·
+            {{ total_members }} members ·
+            Created by {{ league.owner_name }}
+        </p>
+        <label>Invitation link</label>
+        <input value="{{ invite_link }}" readonly
+               onclick="this.select()">
+        <p class="small">Share this link with friends so they can join.</p>
+    </section>
+
+    <section class="panel">
+        <p>
+            <a class="btn {% if tab != 'leaderboard' %}secondary{% endif %}"
+               href="{{ url_for('league_detail', league_id=league.id, tab='leaderboard') }}">
+                Leaderboard
+            </a>
+            <a class="btn {% if tab != 'my-predictions' %}secondary{% endif %}"
+               href="{{ url_for('league_detail', league_id=league.id, tab='my-predictions') }}">
+                My Predictions
+            </a>
+        </p>
+
+        {% if tab == 'leaderboard' %}
+            <h2>League Leaderboard</h2>
+            <table>
+                <tr><th>#</th><th>Player</th><th>Predictions</th><th>Points</th></tr>
+                {% for player in leaderboard %}
+                <tr>
+                    <td>{{ offset + loop.index }}</td>
+                    <td>{{ player.username }}</td>
+                    <td>{{ player.predictions }}</td>
+                    <td><strong>{{ player.points }}</strong></td>
+                </tr>
+                {% else %}
+                <tr><td colspan="4">No members found.</td></tr>
+                {% endfor %}
+            </table>
+
+            <p>
+                {% if page_number > 1 %}
+                    <a class="btn secondary"
+                       href="{{ url_for('league_detail', league_id=league.id, page=page_number-1) }}">
+                        Previous
+                    </a>
+                {% endif %}
+                <span class="small">Page {{ page_number }}</span>
+                {% if offset + 100 < total_members %}
+                    <a class="btn"
+                       href="{{ url_for('league_detail', league_id=league.id, page=page_number+1) }}">
+                        Next
+                    </a>
+                {% endif %}
+            </p>
+        {% else %}
+            <h2>My Predictions</h2>
+            {% for p in my_predictions %}
+                <div class="result">
+                    <span>{{ p.home_team }} v {{ p.away_team }}</span>
+                    <span class="tag">
+                        {{ p.pick }} ·
+                        {{ p.points if p.points is not none else 'Pending' }}
+                    </span>
+                </div>
+            {% else %}
+                <p class="small">You have not made any predictions yet.</p>
+            {% endfor %}
+        {% endif %}
+    </section>
+    """
+
+    return page(
+        "League",
+        content,
+        league=league,
+        total_members=total_members,
+        leaderboard=leaderboard,
+        my_predictions=my_predictions,
+        invite_link=invite_link,
+        tab=tab,
+        page_number=page_number,
+        offset=offset
+    )
+
+@app.route("/settings")
+@login_required
+def settings():
+    content = """
+    <section class="panel">
+        <h2>⚙️ Settings</h2>
+        <p>Manage your Football Hub account.</p>
+
+        <div class="result">
+            <b>Profile</b>
+            <a class="btn" href="{{ url_for('profile') }}">Open</a>
+        </div>
+
+        <div class="result">
+            <b>Account</b>
+            <a class="btn" href="{{ url_for('profile') }}">Open</a>
+        </div>
+
+        <div class="result">
+            <b>Logout</b>
+            <a class="btn secondary" href="{{ url_for('logout') }}">Logout</a>
+        </div>
+    </section>
+    """
+    return page("Settings", content)
 
 @app.route("/profile")
 @login_required
