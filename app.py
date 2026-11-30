@@ -28,7 +28,7 @@ def log_request_time(response):
     elapsed = datetime.now().timestamp() - getattr(
         request, "start_time", datetime.now().timestamp()
     )
-    print(f"PERFORMANCE: {request.method} {request.path} took {elapsed:.3f}s")
+    print(f"PERFORMANCE: {request.method} {request.endpoint or 'unknown} took {elapsed:.3f}s")
     return response
 app.secret_key = os.environ.get("SECRET_KEY", "change-this-secret-key")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
