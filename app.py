@@ -609,11 +609,11 @@ def match_detail(match_id):
     def team_form(data, team_id):
         form = []
         for game in sorted(
-    (data or {}).get("matches", []),
-    key=lambda g: g.get("utcDate", ""),
-    reverse=True
-)[:5]:
-             score = game.get("score", {}).get("fullTime") or {}
+           (data or {}).get("matches", []),
+            key=lambda g: g.get("utcDate", ""),
+            reverse=True
+         )[:5]:
+            score = game.get("score", {}).get("fullTime") or {}
             home_goals = score.get("home")
             away_goals = score.get("away")
 
@@ -631,7 +631,7 @@ def match_detail(match_id):
                 "W" if goals_for > goals_against
                 else "D" if goals_for == goals_against
                 else "L"
-            )
+           )
 
             form.append({
                 "opponent": opponent,
