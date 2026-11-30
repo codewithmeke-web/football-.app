@@ -470,109 +470,443 @@ def fixtures():
     </section>
     """
     return page("Fixtures", content, matches=matches, error=error)
-
-
 @app.route("/predictions", methods=["GET", "POST"])
 @login_required
 def predictions():
     matches, error = get_fixtures()
-    future = [
-        m for m in matches
-        if m.get("status") in ("SCHEDULED", "TIMED")
-        and (m.get("utcDate") or "") > datetime.now(timezone.utc).isoformat()
-    ]
+
+    now = datetime.now(timezone.utc)
+    future = []
+
+    for match in matches:
+        if match.get("status") not in ("SCHEDULED", "TIMED"):
+            continue
+
+        kickoff = datetime.fromisoformat(
+            match["utcDate"].replace("Z", "+00:00")
+        )
+
+        if kickoff > now:
+            future.append(match)
+
+    future.sort(key=lambda m: m["utcDate"])
+
+    gameweeks = sorted({
+        int(m["matchday"])
+        for m in future
+        if m.get("matchday") is not None
+    })
+
+    selected_week = request.values.get("gameweek", type=int)
+
+    if selected_week not in gameweeks:
+        selected_week = gameweeks[0] if gameweeks else None
+
+    if selected_week is not None:
+        week_matches = [
+            m for m in future
+            if m.get("matchday") == selected_week
+        ][:10]
+    else:
+        week_matches = future[:10]
+
+    week_ids = [int(m["id"]) for m in week_matches]
+    user_id = session["user_id"]
+
     if request.method == "POST":
-        try:
-            match_id = int(request.form.get("match_id", ""))
-        except ValueError:
-            match_id = 0
-        pick = request.form.get("pick", "")
-        match = next((m for m in future if m.get("id") == match_id), None)
-        if not match or pick not in ("HOME", "DRAW", "AWAY"):
-            flash("That prediction is not valid or the match has already started.", "error")
-        else:
-            with get_db() as db:
+        submitted_picks = {}
+
+        for match in week_matches:
+            match_id = int(match["id"])
+            pick = request.form.get(f"pick_{match_id}")
+
+            if pick not in ("HOME", "DRAW", "AWAY"):
+                flash("Please predict every match before confirming.")
+                return redirect(url_for(
+                    "predictions",
+                    gameweek=selected_week
+                ))
+
+            submitted_picks[match_id] = pick
+
+        if not submitted_picks:
+            flash("There are no matches available for predictions.")
+            return redirect(url_for("predictions"))
+
+        with get_db() as db:
+            for match in week_matches:
+                match_id = int(match["id"])
                 db.execute("""
                     INSERT INTO predictions
-                    (user_id, match_id, home_team, away_team, kickoff, pick, points)
+                    (user_id, match_id, home_team, away_team,
+                     kickoff, pick, points)
                     VALUES (%s, %s, %s, %s, %s, %s, NULL)
-                    ON CONFLICT(user_id, match_id) DO UPDATE SET
-                    pick=excluded.pick, home_team=excluded.home_team,
-                    away_team=excluded.away_team, kickoff=excluded.kickoff,
-                    points=NULL
-                """, (session["user_id"], match_id, match["homeTeam"]["name"],
-                      match["awayTeam"]["name"], match.get("utcDate"), pick))
-            flash("Your prediction has been saved!", "success")
-        return redirect(url_for("predictions"))
-    search_query = request.args.get("search", "").strip()
-    search_pattern = f"%{search_query}%"
-    future_ids = [m["id"] for m in future]
+                    ON CONFLICT (user_id, match_id)
+                    DO UPDATE SET
+                        pick = EXCLUDED.pick,
+                        points = NULL
+                """, (
+                    user_id,
+                    match_id,
+                    match["homeTeam"]["name"],
+                    match["awayTeam"]["name"],
+                    match["utcDate"],
+                    submitted_picks[match_id]
+                ))
+
+        flash("Your predictions have been confirmed!")
+        return redirect(url_for(
+            "predictions",
+            gameweek=selected_week
+        ))
 
     with get_db() as db:
-        my_picks_rows = db.execute("""
-            SELECT * FROM predictions
-            WHERE user_id = %s AND match_id = ANY(%s)
-        """, (session["user_id"], future_ids)).fetchall()
-
-        recent_mine = db.execute("""
-            SELECT * FROM predictions
+        my_rows = db.execute("""
+            SELECT *
+            FROM predictions
             WHERE user_id = %s
-            AND (home_team ILIKE %s OR away_team ILIKE %s)
             ORDER BY kickoff DESC
-            LIMIT 5
-        """, (session["user_id"], search_pattern, search_pattern)).fetchall()
+            LIMIT 100
+        """, (user_id,)).fetchall()
+
+        stats = db.execute("""
+            SELECT
+                COALESCE(SUM(points), 0) AS total_points,
+                COUNT(*) FILTER (WHERE points = 3) AS wins,
+                COUNT(*) FILTER (WHERE points = 1) AS draws,
+                COUNT(*) FILTER (WHERE points = 0) AS losses,
+                COUNT(*) AS completed
+            FROM predictions
+            WHERE user_id = %s
+              AND points IS NOT NULL
+        """, (user_id,)).fetchone()
 
         leaderboard = db.execute("""
-            SELECT u.username, COALESCE(SUM(p.points),0) AS points,
-                   COUNT(p.id) AS predictions
-            FROM users u LEFT JOIN predictions p ON p.user_id=u.id
-            GROUP BY u.id ORDER BY points DESC, predictions DESC, u.username
+            SELECT
+                u.username,
+                COALESCE(SUM(p.points), 0) AS points,
+                COUNT(p.id) AS predictions
+            FROM users u
+            LEFT JOIN predictions p ON p.user_id = u.id
+            GROUP BY u.id, u.username
+            ORDER BY points DESC, predictions DESC, u.username
             LIMIT 20
         """).fetchall()
 
-    my_picks = {p["match_id"]: p for p in my_picks_rows}
-    content = """
-    <section class="panel"><h2>🎯 Fantasy match predictions</h2>
-    <p>Choose the home win, draw or away win before kick-off. Correct win/loss outcome = 3 points.
-    Correct draw = 1 point. Incorrect = 0 points.</p>
-    {% if error %}<div class="flash warning">{{ error }}</div>{% endif %}
-    {% if not session.get('user_id') %}<p>Please log in to predict.</p>{% endif %}
-    {% for m in future %}
-     <form method="post" class="fixture">
-      <input type="hidden" name="match_id" value="{{ m.id }}">
-      <div style="flex:1"><b>{{ m.homeTeam.name }}</b><br><span class="small">{{ m.utcDate[:16].replace('T',' ') }} UTC</span></div>
-      <div style="min-width:170px">
-       <select name="pick" required>
-        <option value="">Choose result</option>
-        <option value="HOME" {% if my_picks.get(m.id) and my_picks[m.id].pick=='HOME' %}selected{% endif %}>Home win</option>
-        <option value="DRAW" {% if my_picks.get(m.id) and my_picks[m.id].pick=='DRAW' %}selected{% endif %}>Draw</option>
-        <option value="AWAY" {% if my_picks.get(m.id) and my_picks[m.id].pick=='AWAY' %}selected{% endif %}>Away win</option>
-       </select><button type="submit">Save pick</button>
-      </div>
-      <div style="flex:1;text-align:right"><b>{{ m.awayTeam.name }}</b></div>
-     </form>
-    {% else %}<p class="small">There are no upcoming fixtures available for predictions right now.</p>{% endfor %}
-    </section>
-    <div class="grid">
-     <section class="panel"><h2>My predictions</h2>
-     <form method="get">
-<input name="search" placeholder="Search team name..." value="{{ search_query }}">
-<button type="submit">Search</button>
-</form>
-      {% for p in recent_mine %}<div class="result"><span>{{ p.home_team }} v {{ p.away_team }}<br><span class="small">{{ p.kickoff or '' }}</span></span>
-      <span class="tag">{{ p.pick }} · {{ p.points if p.points is not none else 'Pending' }}</span></div>
-      {% else %}<p class="small">You have not made any predictions yet.</p>{% endfor %}
-     </section>
-     <section class="panel"><h2>🏅 Leaderboard</h2>
-      <table><tr><th>#</th><th>Player</th><th>Predictions</th><th>Points</th></tr>
-      {% for p in leaderboard %}<tr><td>{{ loop.index }}</td><td>{{ p.username }}</td><td>{{ p.predictions }}</td><td><strong>{{ p.points }}</strong></td></tr>{% endfor %}</table>
-     </section>
-    </div>
-    """
-    return page("Fantasy", content, future=future, 
-            my_picks=my_picks, leaderboard=leaderboard, error=error,
-            recent_mine=recent_mine, search_query=search_query)
+        community_rows = db.execute("""
+            SELECT match_id, pick, COUNT(*) AS total
+            FROM predictions
+            WHERE match_id = ANY(%s)
+            GROUP BY match_id, pick
+        """, (week_ids or [0],)).fetchall()
 
+    my_picks = {
+        int(row["match_id"]): row["pick"]
+        for row in my_rows
+    }
+
+    community = {}
+
+    for row in community_rows:
+        match_id = int(row["match_id"])
+        community.setdefault(match_id, {})
+        community[match_id][row["pick"]] = int(row["total"])
+
+    fantasy_matches = []
+
+    for match in week_matches:
+        match_id = int(match["id"])
+        counts = community.get(match_id, {})
+        total = sum(counts.values())
+
+        percentages = {
+            pick: round(counts.get(pick, 0) * 100 / total)
+            if total else 0
+            for pick in ("HOME", "DRAW", "AWAY")
+        }
+
+        fantasy_matches.append({
+            "id": match_id,
+            "home": match["homeTeam"]["name"],
+            "away": match["awayTeam"]["name"],
+            "kickoff": match["utcDate"],
+            "pick": my_picks.get(match_id),
+            "percentages": percentages,
+            "has_community_picks": total > 0
+        })
+
+    content = """
+    <style>
+      .fantasy-tabs {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        border-bottom: 1px solid #444;
+        margin: 15px 0;
+        padding-bottom: 10px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .fantasy-tab {
+        flex: 1;
+        text-align: center;
+        padding: 8px 2px;
+        color: #999;
+      }
+
+      .fantasy-tab.active {
+        color: #22c55e;
+        border-bottom: 3px solid #22c55e;
+      }
+
+      .fantasy-slider {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        scrollbar-width: none;
+        gap: 12px;
+      }
+
+      .fantasy-slider::-webkit-scrollbar {
+        display: none;
+      }
+
+      .fantasy-panel {
+        flex: 0 0 100%;
+        min-width: 100%;
+        scroll-snap-align: start;
+      }
+
+      .fantasy-card {
+        background: #20252b;
+        border-radius: 12px;
+        padding: 14px;
+        margin-bottom: 12px;
+      }
+
+      .fantasy-card h3 {
+        margin: 0 0 12px;
+        font-size: 15px;
+      }
+
+      .pick-options {
+        display: flex;
+        gap: 8px;
+        margin-top: 12px;
+      }
+
+      .pick-options label {
+        flex: 1;
+        text-align: center;
+        background: #303840;
+        padding: 10px 4px;
+        border-radius: 8px;
+        font-size: 12px;
+      }
+
+      .pick-options input {
+        display: block;
+        margin: 0 auto 5px;
+        accent-color: #22c55e;
+      }
+
+      .community {
+        color: #aab4be;
+        font-size: 12px;
+        margin-top: 10px;
+      }
+
+      .confirm-picks {
+        width: 100%;
+        padding: 14px;
+        background: #16a34a;
+        color: white;
+        border: 0;
+        border-radius: 9px;
+        font-weight: bold;
+        margin: 12px 0;
+      }
+
+      .fantasy-stat {
+        display: inline-block;
+        width: 47%;
+        background: #20252b;
+        border-radius: 10px;
+        padding: 12px 5px;
+        margin: 1%;
+        text-align: center;
+      }
+
+      .fantasy-stat strong {
+        display: block;
+        font-size: 22px;
+        margin-bottom: 4px;
+      }
+
+      .fantasy-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 12px 4px;
+        border-bottom: 1px solid #444;
+        font-size: 13px;
+      }
+    </style>
+
+    <h2>Fantasy</h2>
+
+    <div class="fantasy-tabs">
+      <div class="fantasy-tab active">My Predictions</div>
+      <div class="fantasy-tab">Games & Points</div>
+      <div class="fantasy-tab">My Leaderboard</div>
+    </div>
+
+    <div class="fantasy-slider" id="fantasySlider">
+
+      <section class="fantasy-panel">
+        <h3>Gameweek {{ selected_week or "Upcoming" }}</h3>
+        <p>Choose your prediction for every match.</p>
+        <p class="community">Percentages show what other players have selected.</p>
+
+        {% if fantasy_matches %}
+        <form method="POST">
+          <input type="hidden" name="gameweek"
+                 value="{{ selected_week or '' }}">
+
+          {% for match in fantasy_matches %}
+          <div class="fantasy-card">
+            <h3>{{ match.home }} vs {{ match.away }}</h3>
+
+            <div class="community">
+              Community picks:
+              Home {{ match.percentages.HOME }}% ·
+              Draw {{ match.percentages.DRAW }}% ·
+              Away {{ match.percentages.AWAY }}%
+              {% if not match.has_community_picks %}
+                (No picks yet)
+              {% endif %}
+            </div>
+
+            <div class="pick-options">
+              <label>
+                <input type="radio"
+                       name="pick_{{ match.id }}"
+                       value="HOME"
+                       {% if match.pick == "HOME" %}checked{% endif %}>
+                Home
+              </label>
+
+              <label>
+                <input type="radio"
+                       name="pick_{{ match.id }}"
+                       value="DRAW"
+                       {% if match.pick == "DRAW" %}checked{% endif %}>
+                Draw
+              </label>
+
+              <label>
+                <input type="radio"
+                       name="pick_{{ match.id }}"
+                       value="AWAY"
+                       {% if match.pick == "AWAY" %}checked{% endif %}>
+                Away
+              </label>
+            </div>
+          </div>
+          {% endfor %}
+
+          <button class="confirm-picks" type="submit">
+            Confirm Your Predictions
+          </button>
+        </form>
+        {% else %}
+          <p>No upcoming matches are available right now.</p>
+        {% endif %}
+      </section>
+
+      <section class="fantasy-panel">
+        <h3>Games & Points</h3>
+
+        <div class="fantasy-stat">
+          <strong>{{ stats.total_points }}</strong>
+          Total points
+        </div>
+
+        <div class="fantasy-stat">
+          <strong>{{ stats.wins }}</strong>
+          Correct wins
+        </div>
+
+        <div class="fantasy-stat">
+          <strong>{{ stats.draws }}</strong>
+          Correct draws
+        </div>
+
+        <div class="fantasy-stat">
+          <strong>{{ stats.losses }}</strong>
+          Incorrect picks
+        </div>
+
+        <h3>Completed predictions</h3>
+
+        {% for pick in my_rows %}
+          {% if pick.points is not none %}
+          <div class="fantasy-row">
+            <span>{{ pick.home_team }} vs {{ pick.away_team }}</span>
+            <strong>{{ pick.points }} pts</strong>
+          </div>
+          {% endif %}
+        {% else %}
+          <p>No predictions yet.</p>
+        {% endfor %}
+      </section>
+
+      <section class="fantasy-panel">
+        <h3>My Leaderboard</h3>
+
+        {% for player in leaderboard %}
+        <div class="fantasy-row">
+          <span>
+            {{ loop.index }}. {{ player.username }}
+            <small>({{ player.predictions }} predictions)</small>
+          </span>
+          <strong>{{ player.points }} pts</strong>
+        </div>
+        {% else %}
+          <p>No leaderboard entries yet.</p>
+        {% endfor %}
+      </section>
+
+    </div>
+
+    <script>
+      const slider = document.getElementById("fantasySlider");
+      const tabs = document.querySelectorAll(".fantasy-tab");
+
+      slider.addEventListener("scroll", function () {
+        const index = Math.round(
+          slider.scrollLeft / slider.clientWidth
+        );
+
+        tabs.forEach((tab, i) => {
+          tab.classList.toggle("active", i === index);
+        });
+      });
+    </script>
+    """
+
+    return page(
+        "Fantasy",
+        content,
+        fantasy_matches=fantasy_matches,
+        selected_week=selected_week,
+        stats=stats,
+        my_rows=my_rows,
+        leaderboard=leaderboard
+    )
+
+ 
 @app.route("/clubs", methods=["GET", "POST"])
 @login_required
 def clubs():
