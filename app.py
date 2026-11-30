@@ -256,7 +256,7 @@ def sync_prediction_scores(matches):
         db.execute("""
             UPDATE predictions
             SET points = 3
-            WHERE points = 1
+            WHERE points = 1 AND pick = 'DRAW'
         """)
 
         # Recalculate predictions for finished matches.
@@ -619,22 +619,27 @@ def predictions():
         """, (user_id,)).fetchone()
 
         leaderboard = db.execute("""
-            SELECT
+           SELECT
                 u.username,
                 COALESCE(SUM(p.points), 0) AS points,
                 COUNT(p.id) FILTER (
-                    WHERE p.points IS NOT NULL
+                WHERE p.points IS NOT NULL
                 ) AS games_played,
                 COUNT(p.id) FILTER (
-                    WHERE p.points = 3
+                WHERE p.points = 3
+                AND p.pick IN ('HOME', 'AWAY')
                 ) AS wins,
                 COUNT(p.id) FILTER (
-                    WHERE p.points = 0
-                ) AS losses
+            WHERE p.points = 3
+              AND p.pick = 'DRAW'
+              ) AS draws,
+              COUNT(p.id) FILTER (
+            WHERE p.points = 0
+              ) AS losses
             FROM users u
             LEFT JOIN predictions p ON p.user_id = u.id
             GROUP BY u.id, u.username
-            ORDER BY points DESC, wins DESC, u.username
+            ORDER BY points DESC, wins DESC, draws DESC, u.username
             LIMIT 20
         """).fetchall()
 
@@ -920,7 +925,7 @@ def predictions():
         Games & Points
       </button>
       <button type="button" class="fantasy-tab" data-index="2">
-        My Leaderboard
+        🏆 FF Hub
       </button>
     </div>
 
@@ -1039,62 +1044,88 @@ def predictions():
         {% endif %}
       </section> 
 
-      <section class="fantasy-panel">
-        <h3>My Leaderboard</h3>
+     <section class="fantasy-panel">
+     <h3>Games &amp; Points</h3>
+        <p class="fantasy-muted">Your personal performance and prediction history.</p>
 
-        <div class="leaderboard-table-wrap">
+        <div class="fantasy-stats">
+          <div class="fantasy-stat">
+            <strong>{{ stats.completed }}</strong> Games Played
+          </div>
+          <div class="fantasy-stat">
+            <strong>{{ stats.total_points }}</strong> Total Points
+          </div>
+      <div class="fantasy-stat">
+            <strong>{{ stats.wins }}</strong> Wins
+          </div>
+          <div class="fantasy-stat">
+            <strong>{{ stats.draws }}</strong> Draws
+          </div>
+          <div class="fantasy-stat">
+            <strong>{{ stats.losses }}</strong> Losses
+          </div>
+        </div>
+
+        <h3>My Prediction History</h3>
+        {% for p in my_rows[:20] %}
+        <div class="fantasy-row">
+          <span>
+            <b>{{ p.home_team }} vs {{ p.away_team }}</b><br>
+            <small class="fantasy-muted">{{ p.pick }}</small>
+          </span>
+          
+      <strong>
+            {% if p.points is none %}Pending
+            {% elif p.points == 3 %}+3 pts
+            {% else %}0 pts{% endif %}
+          </strong>
+        </div>
+        {% else %}
+        <p class="fantasy-muted">No predictions made yet.</p>
+        {% endfor %}
+      </section>
+      
+      <section class="fantasy-panel">
+        <h3>🏆 FF Hub</h3>
+        <p class="fantasy-muted">
+          Compete with other Football Hub players and climb the rankings.
+        </p>
+
+        <div style="overflow-x:auto">
           <table class="leaderboard-table">
             <thead>
               <tr>
                 <th>Rank</th>
                 <th>Player</th>
-                <th>Games Played</th>
+                <th>Games</th>
                 <th>Wins</th>
+                <th>Draws</th>
                 <th>Losses</th>
                 <th>Points</th>
               </tr>
             </thead>
             <tbody>
-              {% for player in leaderboard %}
-              <tr>
-                <td>{{ loop.index }}</td>
-                <td>{{ player.username }}</td>
-                <td>{{ player.games_played }}</td>
-                <td>{{ player.wins }}</td>
-                <td>{{ player.losses }}</td>
-                <td><strong>{{ player.points }}</strong></td>
-              </tr>
-              {% else %}
-              <tr>
-                <td colspan="6">No leaderboard entries yet.</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            {% for player in leaderboard %}
+<tr>
+  <td>#{{ loop.index }}</td>
+  <td>{{ player.username }}</td>
+  <td>{{ player.games_played }}</td>
+  <td>{{ player.wins }}</td>
+  <td>{{ player.draws }}</td>
+  <td>{{ player.losses }}</td>
+  <td><strong>{{ player.points }}</strong></td>
+</tr>
+{% else %}
+<tr>
+  <td colspan="7">No leaderboard entries yet.</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</section>
+            
       
-      <section class="fantasy-panel">
-        <h3>My Leaderboard</h3>
-        <p class="fantasy-muted">
-          Compete with other Football Hub players.
-        </p>
-
-        {% for player in leaderboard %}
-        <div class="fantasy-row">
-          <span>
-            <b>#{{ loop.index }} {{ player.username }}</b><br>
-            <small class="fantasy-muted">
-              {{ player.predictions }} predictions
-            </small>
-          </span>
-          <strong>{{ player.points }} pts</strong>
-        </div>
-        {% else %}
-          <p class="fantasy-muted">No leaderboard entries yet.</p>
-        {% endfor %}
-      </section>
-
     </div>
 
     <script>
@@ -1143,6 +1174,7 @@ def predictions():
     return page(
         "Fantasy",
         content,
+        error=error
         fantasy_matches=fantasy_matches,
         selected_week=selected_week,
         previous_week=previous_week,
