@@ -622,11 +622,19 @@ def predictions():
             SELECT
                 u.username,
                 COALESCE(SUM(p.points), 0) AS points,
-                COUNT(p.id) AS predictions
+                COUNT(p.id) FILTER (
+                    WHERE p.points IS NOT NULL
+                ) AS games_played,
+                COUNT(p.id) FILTER (
+                    WHERE p.points = 3
+                ) AS wins,
+                COUNT(p.id) FILTER (
+                    WHERE p.points = 0
+                ) AS losses
             FROM users u
             LEFT JOIN predictions p ON p.user_id = u.id
             GROUP BY u.id, u.username
-            ORDER BY points DESC, predictions DESC, u.username
+            ORDER BY points DESC, wins DESC, u.username
             LIMIT 20
         """).fetchall()
 
@@ -1029,67 +1037,43 @@ def predictions():
             No upcoming matches are available for predictions right now.
           </p>
         {% endif %}
-      </section>
+      </section> 
 
       <section class="fantasy-panel">
-        <h3>Games & Points</h3>
-        <p class="fantasy-muted">
-          Every correct prediction earns 3 points. Incorrect predictions earn 0.
-        </p>
+        <h3>My Leaderboard</h3>
 
-        <div class="fantasy-stats">
-          <div class="fantasy-stat">
-            <strong>{{ stats.total_points }}</strong>
-            Total points
-          </div>
-
-          <div class="fantasy-stat">
-            <strong>{{ stats.completed }}</strong>
-            Completed picks
-          </div>
-
-          <div class="fantasy-stat">
-            <strong>{{ stats.wins }}</strong>
-            Correct home/away
-          </div>
-
-          <div class="fantasy-stat">
-            <strong>{{ stats.draws }}</strong>
-            Correct draws
-          </div>
-
-          <div class="fantasy-stat">
-            <strong>{{ stats.losses }}</strong>
-            Incorrect picks
-          </div>
+        <div class="leaderboard-table-wrap">
+          <table class="leaderboard-table">
+            <thead>
+              <tr>
+                <th>Rank</th>
+                <th>Player</th>
+                <th>Games Played</th>
+                <th>Wins</th>
+                <th>Losses</th>
+                <th>Points</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for player in leaderboard %}
+              <tr>
+                <td>{{ loop.index }}</td>
+                <td>{{ player.username }}</td>
+                <td>{{ player.games_played }}</td>
+                <td>{{ player.wins }}</td>
+                <td>{{ player.losses }}</td>
+                <td><strong>{{ player.points }}</strong></td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="6">No leaderboard entries yet.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
-
-        <h3>Completed predictions</h3>
-
-        {% set completed_count = namespace(value=0) %}
-
-        {% for pick in my_rows %}
-          {% if pick.points is not none %}
-            {% set completed_count.value = completed_count.value + 1 %}
-            <div class="fantasy-row">
-              <span>
-                {{ pick.home_team }} vs {{ pick.away_team }}<br>
-                <small class="fantasy-muted">
-                  Your pick: {{ pick.pick }}
-                </small>
-              </span>
-              <strong>
-                {{ pick.points }} pts
-              </strong>
-            </div>
-          {% endif %}
-        {% endfor %}
-
-        {% if completed_count.value == 0 %}
-          <p class="fantasy-muted">No completed predictions yet.</p>
-        {% endif %}
       </section>
-
+      
       <section class="fantasy-panel">
         <h3>My Leaderboard</h3>
         <p class="fantasy-muted">
