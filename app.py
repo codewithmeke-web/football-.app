@@ -578,7 +578,7 @@ def fixtures():
         previous_week=previous_week,
         next_week=next_week
     )
- @app.route("/match/<int:match_id>")
+@app.route("/match/<int:match_id>")
 def match_detail(match_id):
     gameweek = request.args.get("gameweek", type=int)
     match, error = football_api(f"/matches/{match_id}")
@@ -708,7 +708,7 @@ def match_detail(match_id):
         away_form=away_form
     )
 
- @app.route("/predictions", methods=["GET", "POST"])
+@app.route("/predictions", methods=["GET", "POST"])
 @login_required
 def predictions():
     matches, error = get_fixtures()
