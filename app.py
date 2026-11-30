@@ -463,31 +463,252 @@ def home():
                 recent=recent, match_error=match_error,
                 standing_error=standing_error, news=news, manual=manual)
 
-
-@app.route("/fixtures")
+ @app.route("/fixtures")
 def fixtures():
     matches, error = get_fixtures()
     matches = sorted(matches, key=lambda m: m.get("utcDate", ""))
+
+    gameweeks = sorted({
+        m.get("matchday")
+        for m in matches
+        if m.get("matchday") is not None
+    })
+
+    selected_matchday = request.args.get("gameweek", type=int)
+
+    if selected_matchday not in gameweeks:
+        selected_matchday = gameweeks[0] if gameweeks else None
+
+    week_matches = [
+        m for m in matches
+        if m.get("matchday") == selected_matchday
+    ][:10]
+
+    if selected_matchday in gameweeks:
+        week_index = gameweeks.index(selected_matchday)
+        previous_week = gameweeks[week_index - 1] if week_index > 0 else None
+        next_week = (
+            gameweeks[week_index + 1]
+            if week_index < len(gameweeks) - 1 else None
+        )
+    else:
+        previous_week = None
+        next_week = None
+
     content = """
-    <section class="panel"><h2>Premier League fixtures & results</h2>
-    <p class="small">Fixtures and scores are supplied by football-data.org. Live updates depend on your API plan.</p>
-    {% if error %}<div class="flash warning">{{ error }}</div>{% endif %}
-    {% for m in matches %}
-     <div class="fixture">
-      <div style="flex:1"><b>{{ m.homeTeam.name }}</b><br><span class="small">{{ m.utcDate[:16].replace('T',' ') }} UTC</span></div>
-      <div style="text-align:center;min-width:90px"><b class="score">
-       {% if m.status == 'FINISHED' or m.status in ('IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT') %}
-        {{ (m.score.fullTime or {}).get('home', '-') }} - {{ (m.score.fullTime or {}).get('away', '-') }}
-       {% else %}{{ m.status }}{% endif %}
-      </b><br><span class="small">Matchday {{ m.matchday or '-' }}</span></div>
-      <div style="flex:1;text-align:right"><b>{{ m.awayTeam.name }}</b></div>
-     </div>
-    {% else %}<p class="small">No fixtures were returned. Check the API key and plan access.</p>{% endfor %}
+    <section class="panel">
+      <h2>Premier League Matches</h2>
+
+      <p class="small">
+        Fixtures, results and live scores supplied by football-data.org.
+      </p>
+
+      {% if error %}
+        <div class="flash warning">{{ error }}</div>
+      {% endif %}
+
+      <div class="week-navigation">
+        {% if previous_week %}
+          <a href="{{ url_for('fixtures', gameweek=previous_week) }}">
+            ← Previous
+          </a>
+        {% else %}
+          <span class="disabled">← Previous</span>
+        {% endif %}
+
+        <strong>Gameweek {{ selected_matchday or "-" }}</strong>
+
+        {% if next_week %}
+          <a href="{{ url_for('fixtures', gameweek=next_week) }}">
+            Next →
+          </a>
+        {% else %}
+          <span class="disabled">Next →</span>
+        {% endif %}
+      </div>
+
+      {% for m in week_matches %}
+        <a href="{{ url_for('match_detail', match_id=m.id, gameweek=selected_matchday) }}" style="text-decoration:none;color:inherit">
+<div class="fixture">
+          <div style="flex:1">
+            <b>{{ m.homeTeam.name }}</b><br>
+            <span class="small">
+              {{ m.utcDate[:16].replace('T',' ') }} UTC
+            </span>
+          </div>
+
+          <div style="text-align:center;min-width:90px">
+            <b class="score">
+              {% set score = m.score.fullTime or {} %}
+              {% if score.home is not none and score.away is not none %}
+                {{ score.home }} - {{ score.away }}
+              {% else %}
+                {{ m.status.replace('_', ' ') }}
+              {% endif %}
+            </b>
+            <br>
+            <span class="small">
+              {% if m.status in ('IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT') %}
+                LIVE
+              {% elif m.status == 'FINISHED' %}
+                FULL TIME
+              {% else %}
+                Matchday {{ m.matchday or '-' }}
+              {% endif %}
+            </span>
+          </div>
+
+          <div style="flex:1;text-align:right">
+            <b>{{ m.awayTeam.name }}</b>
+          </div>
+        </div>
+       </a>
+      {% else %}
+        <p class="small">No matches available for this gameweek.</p>
+      {% endfor %}
     </section>
     """
-    return page("Fixtures", content, matches=matches, error=error)
 
-@app.route("/predictions", methods=["GET", "POST"])
+    return page(
+        "Fixtures",
+        content,
+        matches=week_matches,
+        error=error,
+        selected_matchday=selected_matchday,
+        previous_week=previous_week,
+        next_week=next_week
+    )
+ @app.route("/match/<int:match_id>")
+def match_detail(match_id):
+    gameweek = request.args.get("gameweek", type=int)
+    match, error = football_api(f"/matches/{match_id}")
+
+    if error or not match:
+        content = """
+        <section class="panel">
+          <h2>Match Details</h2>
+          <p class="small">{{ error or "Match not found." }}</p>
+          <a href="{{ url_for('fixtures', gameweek=gameweek) }}">← Back to Matches</a>
+        </section>
+        """
+        return page("Match Details", content, error=error)
+
+    home_id = match["homeTeam"]["id"]
+    away_id = match["awayTeam"]["id"]
+
+    home_data, home_error = football_api(
+        f"/teams/{home_id}/matches",
+        {"status": "FINISHED", "limit": 5, "competitions": COMPETITION}
+    )
+
+    away_data, away_error = football_api(
+        f"/teams/{away_id}/matches",
+        {"status": "FINISHED", "limit": 5, "competitions": COMPETITION}
+    )
+
+    def team_form(data, team_id):
+        form = []
+        for game in sorted(
+    (data or {}).get("matches", []),
+    key=lambda g: g.get("utcDate", ""),
+    reverse=True
+)[:5]:
+             score = game.get("score", {}).get("fullTime") or {}
+            home_goals = score.get("home")
+            away_goals = score.get("away")
+
+            if home_goals is None or away_goals is None:
+                continue
+
+            if game["homeTeam"]["id"] == team_id:
+                opponent = game["awayTeam"]["name"]
+                goals_for, goals_against = home_goals, away_goals
+            else:
+                opponent = game["homeTeam"]["name"]
+                goals_for, goals_against = away_goals, home_goals
+
+            result = (
+                "W" if goals_for > goals_against
+                else "D" if goals_for == goals_against
+                else "L"
+            )
+
+            form.append({
+                "opponent": opponent,
+                "score": f"{goals_for}-{goals_against}",
+                "result": result
+            })
+
+        return form
+
+    home_form = team_form(home_data, home_id)
+    away_form = team_form(away_data, away_id)
+
+    content = """
+    <section class="panel">
+      <a href="{{ url_for('fixtures') }}">← Back to Matches</a>
+
+      <h2>Match Details</h2>
+
+      <div class="fixture">
+        <div style="flex:1"><b>{{ match.homeTeam.name }}</b></div>
+        <div style="text-align:center;min-width:90px">
+          <b class="score">
+            {% set score = match.score.fullTime or {} %}
+            {{ score.get('home', '-') }} - {{ score.get('away', '-') }}
+          </b>
+          <br><span class="small">{{ match.status.replace('_', ' ') }}</span>
+        </div>
+        <div style="flex:1;text-align:right">
+          <b>{{ match.awayTeam.name }}</b>
+        </div>
+      </div>
+
+      <p class="small">
+  Kickoff: {{ match.utcDate[:16].replace('T', ' ') }} UTC<br>
+  Stadium: {{ match.venue or "Venue not available" }}<br>
+  Gameweek: {{ match.matchday or "-" }}
+</p>     
+
+      <h3>{{ match.homeTeam.name }} — Last 5 Results</h3>
+      {% for game in home_form %}
+        <div class="fantasy-row">
+          <span>{{ game.opponent }}</span>
+          <strong>{{ game.score }} ·
+  <span style="color:{% if game.result == 'W' %}#20b978{% elif game.result == 'D' %}#f0b44c{% else %}#ef6262{% endif %}">
+    {{ game.result }}
+  </span>
+</strong>
+        </div>
+      {% else %}
+        <p class="small">No recent results available.</p>
+      {% endfor %}
+
+      <h3>{{ match.awayTeam.name }} — Last 5 Results</h3>
+      {% for game in away_form %}
+        <div class="fantasy-row">
+          <span>{{ game.opponent }}</span>
+          <strong>{{ game.score }} ·
+  <span style="color:{% if game.result == 'W' %}#20b978{% elif game.result == 'D' %}#f0b44c{% else %}#ef6262{% endif %}">
+    {{ game.result }}
+  </span>
+</strong>
+        </div>
+      {% else %}
+        <p class="small">No recent results available.</p>
+      {% endfor %}
+    </section>
+    """
+
+    return page(
+        "Match Details",
+        content,
+        match=match,
+        home_form=home_form,
+        away_form=away_form
+    )
+
+ @app.route("/predictions", methods=["GET", "POST"])
 @login_required
 def predictions():
     matches, error = get_fixtures()
