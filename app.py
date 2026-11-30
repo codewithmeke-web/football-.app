@@ -247,29 +247,45 @@ def get_fixtures():
         _scores_sync_time = now
     return matches, error
 
-
 def sync_prediction_scores(matches):
-    """Set prediction points once the provider marks a match as finished."""
+    """Award 3 points for every correct prediction and 0 for incorrect."""
+
     with get_db() as db:
+
+        # Update old correct Draw predictions from 1 point to 3.
+        db.execute("""
+            UPDATE predictions
+            SET points = 3
+            WHERE points = 1
+        """)
+
+        # Recalculate predictions for finished matches.
         for match in matches:
             if match.get("status") != "FINISHED":
                 continue
+
             score = (match.get("score") or {}).get("fullTime") or {}
-            home_score, away_score = score.get("home"), score.get("away")
+            home_score = score.get("home")
+            away_score = score.get("away")
+
             if home_score is None or away_score is None:
                 continue
-            actual = "DRAW" if home_score == away_score else (
-                "HOME" if home_score > away_score else "AWAY"
+
+            actual = (
+                "DRAW" if home_score == away_score
+                else "HOME" if home_score > away_score
+                else "AWAY"
             )
+
             db.execute("""
                 UPDATE predictions
-                   SET points = CASE WHEN pick = %s AND %s = 'DRAW' THEN 1
-                                     WHEN pick = %s AND %s != 'DRAW' THEN 3
-                                     ELSE 0 END
-                 WHERE match_id = %s AND points IS NULL
-            """, (actual, actual, actual, actual, match["id"]))
-
-
+                SET points = CASE
+                    WHEN pick = %s THEN 3
+                    ELSE 0
+                END
+                WHERE match_id = %s
+            """, (actual, match["id"]))
+            
 def page(title, content, **context):
     body = render_template_string(content, **context)
     return render_template_string(PAGE, title=title, content=body)
@@ -571,11 +587,17 @@ def predictions():
 
         stats = db.execute("""
             SELECT
-                COALESCE(SUM(points), 0) AS total_points,
-                COUNT(*) FILTER (WHERE points = 3) AS wins,
-                COUNT(*) FILTER (WHERE points = 1) AS draws,
-                COUNT(*) FILTER (WHERE points = 0) AS losses,
-                COUNT(*) AS completed
+                 COALESCE(SUM(points), 0) AS total_points,
+COUNT(*) FILTER (
+    WHERE points = 3 AND pick IN ('HOME', 'AWAY')
+) AS wins,
+COUNT(*) FILTER (
+    WHERE points = 3 AND pick = 'DRAW'
+) AS draws,
+COUNT(*) FILTER (
+    WHERE points = 0
+) AS losses,
+COUNT(*) AS completed                             
             FROM predictions
             WHERE user_id = %s
               AND points IS NOT NULL
@@ -927,6 +949,7 @@ def clubs():
         team = next((t for t in teams if t.get("id") == team_id), None)
         if team:
             with get_db() as db:
+  
                 db.execute("""
                     INSERT INTO follows(user_id,team_id,team_name,crest)
                     VALUES(%s,%s,%s,%s)
