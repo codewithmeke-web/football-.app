@@ -501,12 +501,24 @@ def predictions():
                       match["awayTeam"]["name"], match.get("utcDate"), pick))
             flash("Your prediction has been saved!", "success")
         return redirect(url_for("predictions"))
+    search_query = request.args.get("search", "").strip()
+    search_pattern = f"%{search_query}%"
+    future_ids = [m["id"] for m in future]
 
     with get_db() as db:
-        mine = db.execute(
-            "SELECT * FROM predictions WHERE user_id=%s ORDER BY kickoff DESC",
-            (session["user_id"],)
-        ).fetchall()
+        my_picks_rows = db.execute("""
+            SELECT * FROM predictions
+            WHERE user_id = %s AND match_id = ANY(%s)
+        """, (session["user_id"], future_ids)).fetchall()
+
+        recent_mine = db.execute("""
+            SELECT * FROM predictions
+            WHERE user_id = %s
+            AND (home_team ILIKE %s OR away_team ILIKE %s)
+            ORDER BY kickoff DESC
+            LIMIT 5
+        """, (session["user_id"], search_pattern, search_pattern)).fetchall()
+
         leaderboard = db.execute("""
             SELECT u.username, COALESCE(SUM(p.points),0) AS points,
                    COUNT(p.id) AS predictions
@@ -514,14 +526,8 @@ def predictions():
             GROUP BY u.id ORDER BY points DESC, predictions DESC, u.username
             LIMIT 20
         """).fetchall()
-    my_picks = {p["match_id"]: p for p in mine}
-    search_query = request.args.get("search", "").strip()
-    filtered_mine = [
-    p for p in mine
-    if search_query.lower() in
-    (p["home_team"] + " " + p["away_team"]).lower()
-    ]
-    recent_mine = filtered_mine[:5]
+
+    my_picks = {p["match_id"]: p for p in my_picks_rows}
     content = """
     <section class="panel"><h2>🎯 Fantasy match predictions</h2>
     <p>Choose the home win, draw or away win before kick-off. Correct win/loss outcome = 3 points.
@@ -560,7 +566,7 @@ def predictions():
      </section>
     </div>
     """
-    return page("Fantasy", content, future=future, mine=mine,
+    return page("Fantasy", content, future=future, 
             my_picks=my_picks, leaderboard=leaderboard, error=error,
             recent_mine=recent_mine, search_query=search_query)
 
