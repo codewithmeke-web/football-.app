@@ -18,6 +18,18 @@ from werkzeug.security import generate_password_hash, check_password_hash
 # Render start command remains: gunicorn app:app
 
 app = Flask(__name__)
+@app.before_request
+def start_timer():
+    request.start_time = datetime.now().timestamp()
+
+
+@app.after_request
+def log_request_time(response):
+    elapsed = datetime.now().timestamp() - getattr(
+        request, "start_time", datetime.now().timestamp()
+    )
+    print(f"PERFORMANCE: {request.method} {request.path} took {elapsed:.3f}s")
+    return response
 app.secret_key = os.environ.get("SECRET_KEY", "change-this-secret-key")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
