@@ -486,14 +486,14 @@ def fixtures():
     </section>
     """
     return page("Fixtures", content, matches=matches, error=error)
+
 @app.route("/predictions", methods=["GET", "POST"])
 @login_required
 def predictions():
     matches, error = get_fixtures()
-
     now = datetime.now(timezone.utc)
-    future = []
 
+    future = []
     for match in matches:
         if match.get("status") not in ("SCHEDULED", "TIMED"):
             continue
@@ -501,7 +501,6 @@ def predictions():
         kickoff = datetime.fromisoformat(
             match["utcDate"].replace("Z", "+00:00")
         )
-
         if kickoff > now:
             future.append(match)
 
@@ -517,6 +516,21 @@ def predictions():
 
     if selected_week not in gameweeks:
         selected_week = gameweeks[0] if gameweeks else None
+
+    week_index = (
+        gameweeks.index(selected_week)
+        if selected_week in gameweeks else 0
+    )
+
+    previous_week = (
+        gameweeks[week_index - 1]
+        if gameweeks and week_index > 0 else None
+    )
+
+    next_week = (
+        gameweeks[week_index + 1]
+        if gameweeks and week_index < len(gameweeks) - 1 else None
+    )
 
     if selected_week is not None:
         week_matches = [
@@ -537,7 +551,7 @@ def predictions():
             pick = request.form.get(f"pick_{match_id}")
 
             if pick not in ("HOME", "DRAW", "AWAY"):
-                flash("Please predict every match before confirming.")
+                flash("Please predict every match before confirming.", "warning")
                 return redirect(url_for(
                     "predictions",
                     gameweek=selected_week
@@ -546,12 +560,13 @@ def predictions():
             submitted_picks[match_id] = pick
 
         if not submitted_picks:
-            flash("There are no matches available for predictions.")
+            flash("There are no matches available for predictions.", "warning")
             return redirect(url_for("predictions"))
 
         with get_db() as db:
             for match in week_matches:
                 match_id = int(match["id"])
+
                 db.execute("""
                     INSERT INTO predictions
                     (user_id, match_id, home_team, away_team,
@@ -570,7 +585,7 @@ def predictions():
                     submitted_picks[match_id]
                 ))
 
-        flash("Your predictions have been confirmed!")
+        flash("Your predictions have been confirmed!", "success")
         return redirect(url_for(
             "predictions",
             gameweek=selected_week
@@ -587,17 +602,17 @@ def predictions():
 
         stats = db.execute("""
             SELECT
-                 COALESCE(SUM(points), 0) AS total_points,
-COUNT(*) FILTER (
-    WHERE points = 3 AND pick IN ('HOME', 'AWAY')
-) AS wins,
-COUNT(*) FILTER (
-    WHERE points = 3 AND pick = 'DRAW'
-) AS draws,
-COUNT(*) FILTER (
-    WHERE points = 0
-) AS losses,
-COUNT(*) AS completed                             
+                COALESCE(SUM(points), 0) AS total_points,
+                COUNT(*) FILTER (
+                    WHERE points = 3 AND pick IN ('HOME', 'AWAY')
+                ) AS wins,
+                COUNT(*) FILTER (
+                    WHERE points = 3 AND pick = 'DRAW'
+                ) AS draws,
+                COUNT(*) FILTER (
+                    WHERE points = 0
+                ) AS losses,
+                COUNT(*) AS completed
             FROM predictions
             WHERE user_id = %s
               AND points IS NOT NULL
@@ -628,7 +643,6 @@ COUNT(*) AS completed
     }
 
     community = {}
-
     for row in community_rows:
         match_id = int(row["match_id"])
         community.setdefault(match_id, {})
@@ -660,37 +674,35 @@ COUNT(*) AS completed
     content = """
     <style>
       .fantasy-tabs {
-        display: flex;
-        justify-content: space-between;
-        gap: 12px;
-        border-bottom: 1px solid #444;
-        margin: 15px 0;
-        padding-bottom: 10px;
-        font-size: 13px;
-        font-weight: 600;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 5px;
+        margin: 18px 0;
+        border-bottom: 1px solid #294457;
       }
 
       .fantasy-tab {
-        flex: 1;
-        text-align: center;
-        padding: 8px 2px;
-        color: #999;
+        background: transparent;
+        color: #a9bdcb;
+        border-radius: 0;
+        padding: 12px 4px;
+        font-size: 12px;
+        border-bottom: 3px solid transparent;
       }
 
       .fantasy-tab.active {
-        color: #22c55e;
-        border-bottom: 3px solid #22c55e;
+        color: #20b978;
+        border-bottom-color: #20b978;
+        background: transparent;
       }
 
       .fantasy-slider {
         display: flex;
         width: 100%;
-        max-width: 100%;
-        overflow-x: scroll;
+        overflow-x: auto;
         overflow-y: hidden;
         scroll-snap-type: x mandatory;
         -webkit-overflow-scrolling: touch;
-        touch-action: pan-x;
         scrollbar-width: none;
         gap: 0;
       }
@@ -703,100 +715,239 @@ COUNT(*) AS completed
         flex: 0 0 100%;
         width: 100%;
         min-width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-        scroll-snap-align: start;
-      } 
-      
-      .fantasy-panel {
-        flex: 0 0 100%;
-        width: 100%;
-        min-width: 100%;
-        max-width: 100%;
         box-sizing: border-box;
         scroll-snap-align: start;
       }
 
-      .fantasy-card h3 {
-        margin: 0 0 4px;
-        font-size: 12px;
-        line-height: 1.2;
-      } 
-      
-      .pick-options {
+      .week-navigation {
         display: flex;
-        gap: 5px;
-        margin-top: 5px;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        margin: 14px 0;
       }
 
-      .pick-options label {
-        flex: 1;
-        padding: 5px 2px;
+      .week-navigation a {
+        text-decoration: none;
+        color: #20b978;
+        font-size: 13px;
+        font-weight: bold;
+      }
+
+      .week-navigation .disabled {
+        color: #647887;
+      }
+
+      .fantasy-card {
+        background: #10283a;
+        border: 1px solid #294457;
+        border-radius: 13px;
+        padding: 13px 10px;
+        margin: 12px 0;
+      }
+
+      .match-time {
+        text-align: center;
+        color: #a9bdcb;
         font-size: 11px;
+        margin-bottom: 12px;
       }
 
-      .pick-options input {
-        margin: 0 auto 3px;
-        accent-color: #22c55e;
+      .prediction-grid {
+        display: grid;
+        grid-template-columns: 1fr 65px 1fr;
+        gap: 6px;
+        align-items: center;
+        text-align: center;
       }
 
-      .community {
-        color: #aab4be;
-        font-size: 10px;
+      .prediction-team {
+        font-size: 12px;
+        font-weight: bold;
+        overflow-wrap: anywhere;
+      }
+
+      .prediction-draw {
+        font-size: 12px;
+        font-weight: bold;
+        color: #20b978;
+      }
+
+      .percentage-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-top: 13px;
+      }
+
+      .percentage-box {
+        background: #203e53;
+        border-radius: 7px;
+        padding: 9px 2px;
+        text-align: center;
+        font-size: 14px;
+        font-weight: bold;
+        color: #fff;
+      }
+
+      .percentage-box small {
+        display: block;
+        font-size: 9px;
+        color: #a9bdcb;
+        font-weight: normal;
         margin-top: 3px;
+      }
+
+      .radio-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-top: 9px;
+      }
+
+      .radio-choice {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        cursor: pointer;
+        padding: 5px;
+      }
+
+      .radio-choice input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+
+      .radio-circle {
+        width: 22px;
+        height: 22px;
+        border: 2px solid #7890a2;
+        border-radius: 50%;
+        display: inline-block;
+      }
+
+      .radio-choice input:checked + .radio-circle {
+        border: 6px solid #20b978;
+        background: white;
+      }
+
+      .radio-choice input:focus-visible + .radio-circle {
+        outline: 2px solid white;
+        outline-offset: 3px;
       }
 
       .confirm-picks {
         width: 100%;
-        padding: 14px;
-        background: #16a34a;
-        color: white;
-        border: 0;
-        border-radius: 9px;
-        font-weight: bold;
-        margin: 12px 0;
+        padding: 15px;
+        margin: 15px 0;
+        background: #20b978;
+        color: #041b13;
+        font-size: 14px;
+      }
+
+      .fantasy-stats {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin: 14px 0;
       }
 
       .fantasy-stat {
-        display: inline-block;
-        width: 47%;
-        background: #20252b;
+        background: #203e53;
         border-radius: 10px;
-        padding: 12px 5px;
-        margin: 1%;
+        padding: 15px 8px;
         text-align: center;
       }
 
       .fantasy-stat strong {
         display: block;
-        font-size: 22px;
-        margin-bottom: 4px;
+        font-size: 23px;
+        color: #20b978;
+        margin-bottom: 5px;
       }
 
       .fantasy-row {
         display: flex;
         justify-content: space-between;
-        gap: 8px;
-        padding: 12px 4px;
-        border-bottom: 1px solid #444;
+        align-items: center;
+        gap: 10px;
+        padding: 13px 5px;
+        border-bottom: 1px solid #294457;
         font-size: 13px;
+      }
+
+      .fantasy-row strong {
+        white-space: nowrap;
+        color: #20b978;
+      }
+
+      .fantasy-muted {
+        color: #a9bdcb;
+        font-size: 12px;
+      }
+
+      @media(max-width:380px) {
+        .fantasy-tab {
+          font-size: 10px;
+        }
+        .prediction-grid {
+          grid-template-columns: 1fr 48px 1fr;
+        }
+        .prediction-team {
+          font-size: 11px;
+        }
       }
     </style>
 
-    <h2>Fantasy</h2>
+    <h2>🏆 Fantasy</h2>
+    <p class="fantasy-muted">Make your predictions, earn points and compete with other players.</p>
 
-    <div class="fantasy-tabs">
-      <div class="fantasy-tab active">My Predictions</div>
-      <div class="fantasy-tab">Games & Points</div>
-      <div class="fantasy-tab">My Leaderboard</div>
+    <div class="fantasy-tabs" id="fantasyTabs">
+      <button type="button" class="fantasy-tab active" data-index="0">
+        My Predictions
+      </button>
+      <button type="button" class="fantasy-tab" data-index="1">
+        Games & Points
+      </button>
+      <button type="button" class="fantasy-tab" data-index="2">
+        My Leaderboard
+      </button>
     </div>
 
     <div class="fantasy-slider" id="fantasySlider">
 
       <section class="fantasy-panel">
-        <h3>Gameweek {{ selected_week or "Upcoming" }}</h3>
-        <p>Choose your prediction for every match.</p>
-        <p class="community">Percentages show what other players have selected.</p>
+        <h3>My Predictions</h3>
+
+        <div class="week-navigation">
+          {% if previous_week %}
+            <a href="{{ url_for('predictions', gameweek=previous_week) }}">
+              ← Previous
+            </a>
+          {% else %}
+            <span class="disabled">← Previous</span>
+          {% endif %}
+
+          <strong>Gameweek {{ selected_week or "Upcoming" }}</strong>
+
+          {% if next_week %}
+            <a href="{{ url_for('predictions', gameweek=next_week) }}">
+              Next →
+            </a>
+          {% else %}
+            <span class="disabled">Next →</span>
+          {% endif %}
+        </div>
+
+        <p class="fantasy-muted">
+          Choose one outcome for every match. Percentages show the choices made by all players.
+        </p>
+
+        {% if error %}
+          <div class="flash warning">{{ error }}</div>
+        {% endif %}
 
         {% if fantasy_matches %}
         <form method="POST">
@@ -805,43 +956,67 @@ COUNT(*) AS completed
 
           {% for match in fantasy_matches %}
           <div class="fantasy-card">
-            <h3>{{ match.home }} vs {{ match.away }}</h3>
 
-            <div class="community">
-              Community picks:
-              Home {{ match.percentages.HOME }}% ·
-              Draw {{ match.percentages.DRAW }}% ·
-              Away {{ match.percentages.AWAY }}%
-              {% if not match.has_community_picks %}
-                (No picks yet)
-              {% endif %}
+            <div class="match-time">
+              {{ match.kickoff[:16].replace('T', ' ') }} UTC
             </div>
 
-            <div class="pick-options">
-              <label>
+            <div class="prediction-grid">
+              <div class="prediction-team">{{ match.home }}</div>
+              <div class="prediction-draw">DRAW</div>
+              <div class="prediction-team">{{ match.away }}</div>
+            </div>
+
+            <div class="percentage-grid">
+              <div class="percentage-box">
+                {{ match.percentages.HOME }}%
+                <small>Community</small>
+              </div>
+              <div class="percentage-box">
+                {{ match.percentages.DRAW }}%
+                <small>Community</small>
+              </div>
+              <div class="percentage-box">
+                {{ match.percentages.AWAY }}%
+                <small>Community</small>
+              </div>
+            </div>
+
+            {% if not match.has_community_picks %}
+              <p class="fantasy-muted" style="text-align:center">
+                No community predictions yet
+              </p>
+            {% endif %}
+
+            <div class="radio-grid">
+              <label class="radio-choice">
                 <input type="radio"
                        name="pick_{{ match.id }}"
                        value="HOME"
+                       aria-label="Predict home win"
                        {% if match.pick == "HOME" %}checked{% endif %}>
-                Home
+                <span class="radio-circle"></span>
               </label>
 
-              <label>
+              <label class="radio-choice">
                 <input type="radio"
                        name="pick_{{ match.id }}"
                        value="DRAW"
+                       aria-label="Predict draw"
                        {% if match.pick == "DRAW" %}checked{% endif %}>
-                Draw
+                <span class="radio-circle"></span>
               </label>
 
-              <label>
+              <label class="radio-choice">
                 <input type="radio"
                        name="pick_{{ match.id }}"
                        value="AWAY"
+                       aria-label="Predict away win"
                        {% if match.pick == "AWAY" %}checked{% endif %}>
-                Away
+                <span class="radio-circle"></span>
               </label>
             </div>
+
           </div>
           {% endfor %}
 
@@ -850,78 +1025,134 @@ COUNT(*) AS completed
           </button>
         </form>
         {% else %}
-          <p>No upcoming matches are available right now.</p>
+          <p class="fantasy-muted">
+            No upcoming matches are available for predictions right now.
+          </p>
         {% endif %}
       </section>
 
       <section class="fantasy-panel">
         <h3>Games & Points</h3>
+        <p class="fantasy-muted">
+          Every correct prediction earns 3 points. Incorrect predictions earn 0.
+        </p>
 
-        <div class="fantasy-stat">
-          <strong>{{ stats.total_points }}</strong>
-          Total points
-        </div>
+        <div class="fantasy-stats">
+          <div class="fantasy-stat">
+            <strong>{{ stats.total_points }}</strong>
+            Total points
+          </div>
 
-        <div class="fantasy-stat">
-          <strong>{{ stats.wins }}</strong>
-          Correct wins
-        </div>
+          <div class="fantasy-stat">
+            <strong>{{ stats.completed }}</strong>
+            Completed picks
+          </div>
 
-        <div class="fantasy-stat">
-          <strong>{{ stats.draws }}</strong>
-          Correct draws
-        </div>
+          <div class="fantasy-stat">
+            <strong>{{ stats.wins }}</strong>
+            Correct home/away
+          </div>
 
-        <div class="fantasy-stat">
-          <strong>{{ stats.losses }}</strong>
-          Incorrect picks
+          <div class="fantasy-stat">
+            <strong>{{ stats.draws }}</strong>
+            Correct draws
+          </div>
+
+          <div class="fantasy-stat">
+            <strong>{{ stats.losses }}</strong>
+            Incorrect picks
+          </div>
         </div>
 
         <h3>Completed predictions</h3>
 
+        {% set completed_count = namespace(value=0) %}
+
         {% for pick in my_rows %}
           {% if pick.points is not none %}
-          <div class="fantasy-row">
-            <span>{{ pick.home_team }} vs {{ pick.away_team }}</span>
-            <strong>{{ pick.points }} pts</strong>
-          </div>
+            {% set completed_count.value = completed_count.value + 1 %}
+            <div class="fantasy-row">
+              <span>
+                {{ pick.home_team }} vs {{ pick.away_team }}<br>
+                <small class="fantasy-muted">
+                  Your pick: {{ pick.pick }}
+                </small>
+              </span>
+              <strong>
+                {{ pick.points }} pts
+              </strong>
+            </div>
           {% endif %}
-        {% else %}
-          <p>No predictions yet.</p>
         {% endfor %}
+
+        {% if completed_count.value == 0 %}
+          <p class="fantasy-muted">No completed predictions yet.</p>
+        {% endif %}
       </section>
 
       <section class="fantasy-panel">
         <h3>My Leaderboard</h3>
+        <p class="fantasy-muted">
+          Compete with other Football Hub players.
+        </p>
 
         {% for player in leaderboard %}
         <div class="fantasy-row">
           <span>
-            {{ loop.index }}. {{ player.username }}
-            <small>({{ player.predictions }} predictions)</small>
+            <b>#{{ loop.index }} {{ player.username }}</b><br>
+            <small class="fantasy-muted">
+              {{ player.predictions }} predictions
+            </small>
           </span>
           <strong>{{ player.points }} pts</strong>
         </div>
         {% else %}
-          <p>No leaderboard entries yet.</p>
+          <p class="fantasy-muted">No leaderboard entries yet.</p>
         {% endfor %}
       </section>
 
     </div>
 
     <script>
-      const slider = document.getElementById("fantasySlider");
-      const tabs = document.querySelectorAll(".fantasy-tab");
+      (function () {
+        const slider = document.getElementById("fantasySlider");
+        const tabs = document.querySelectorAll(".fantasy-tab");
 
-      slider.addEventListener("scroll", function () {
-        const index = Math.round(
-          slider.scrollLeft / slider.clientWidth
-        );
+        if (!slider || !tabs.length) return;
 
-        tabs.forEach((tab, i) => {
-          tab.classList.toggle("active", i === index);
+        function activateTab(index) {
+          tabs.forEach((tab, i) => {
+            tab.classList.toggle("active", i === index);
+          });
+        }
+
+        tabs.forEach((tab) => {
+          tab.addEventListener("click", function () {
+            const index = Number(this.dataset.index);
+
+            slider.scrollTo({
+              left: index * slider.clientWidth,
+              behavior: "smooth"
+            });
+
+            activateTab(index);
+          });
         });
-      });
+
+        let scrollTimer;
+
+        slider.addEventListener("scroll", function () {
+          clearTimeout(scrollTimer);
+
+          scrollTimer = setTimeout(function () {
+            const index = Math.round(
+              slider.scrollLeft / slider.clientWidth
+            );
+
+            activateTab(Math.max(0, Math.min(index, tabs.length - 1)));
+          }, 80);
+        });
+      })();
     </script>
     """
 
@@ -930,12 +1161,13 @@ COUNT(*) AS completed
         content,
         fantasy_matches=fantasy_matches,
         selected_week=selected_week,
+        previous_week=previous_week,
+        next_week=next_week,
         stats=stats,
         my_rows=my_rows,
         leaderboard=leaderboard
     )
-
- 
+    
 @app.route("/clubs", methods=["GET", "POST"])
 @login_required
 def clubs():
