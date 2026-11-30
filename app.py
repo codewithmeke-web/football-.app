@@ -662,10 +662,15 @@ def predictions():
 
       .fantasy-slider {
         display: flex;
-        overflow-x: auto;
+        width: 100%;
+        max-width: 100%;
+        overflow-x: scroll;
+        overflow-y: hidden;
         scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-x;
         scrollbar-width: none;
-        gap: 12px;
+        gap: 0;
       }
 
       .fantasy-slider::-webkit-scrollbar {
@@ -674,47 +679,49 @@ def predictions():
 
       .fantasy-panel {
         flex: 0 0 100%;
+        width: 100%;
         min-width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+        scroll-snap-align: start;
+      } 
+      
+      .fantasy-panel {
+        flex: 0 0 100%;
+        width: 100%;
+        min-width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
         scroll-snap-align: start;
       }
 
-      .fantasy-card {
-        background: #20252b;
-        border-radius: 12px;
-        padding: 14px;
-        margin-bottom: 12px;
-      }
-
       .fantasy-card h3 {
-        margin: 0 0 12px;
-        font-size: 15px;
-      }
-
+        margin: 0 0 4px;
+        font-size: 12px;
+        line-height: 1.2;
+      } 
+      
       .pick-options {
         display: flex;
-        gap: 8px;
-        margin-top: 12px;
+        gap: 5px;
+        margin-top: 5px;
       }
 
       .pick-options label {
         flex: 1;
-        text-align: center;
-        background: #303840;
-        padding: 10px 4px;
-        border-radius: 8px;
-        font-size: 12px;
+        padding: 5px 2px;
+        font-size: 11px;
       }
 
       .pick-options input {
-        display: block;
-        margin: 0 auto 5px;
+        margin: 0 auto 3px;
         accent-color: #22c55e;
       }
 
       .community {
         color: #aab4be;
-        font-size: 12px;
-        margin-top: 10px;
+        font-size: 10px;
+        margin-top: 3px;
       }
 
       .confirm-picks {
