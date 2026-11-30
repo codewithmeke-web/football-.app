@@ -1174,7 +1174,7 @@ def predictions():
     return page(
         "Fantasy",
         content,
-        error=error
+        error=error,
         fantasy_matches=fantasy_matches,
         selected_week=selected_week,
         previous_week=previous_week,
