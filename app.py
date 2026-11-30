@@ -32,7 +32,10 @@ def log_request_time(response):
     return response
 app.secret_key = os.environ.get("SECRET_KEY", "change-this-secret-key")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
-DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+DATABASE_URL = (
+    os.environ.get("DATABASE_URL_POOLED", "").strip()
+    or os.environ.get("DATABASE_URL", "").strip()
+) 
 FOOTBALL_API_KEY = os.environ.get("FOOTBALL_API_KEY", "").strip()
 API_BASE = "https://api.football-data.org/v4"
 COMPETITION = "PL"
@@ -680,28 +683,43 @@ def leagues():
 
     with get_db() as db:
         my_leagues = db.execute("""
-            SELECT l.*,
-                (SELECT COUNT(*) FROM league_members lm
-                 WHERE lm.league_id = l.id) AS member_count,
-                (
-                    SELECT COUNT(*) + 1
-                    FROM league_members other
-                    WHERE other.league_id = l.id
-                    AND (
-                        SELECT COALESCE(SUM(points), 0)
-                        FROM predictions
-                        WHERE user_id = other.user_id
-                    ) > (
-                        SELECT COALESCE(SUM(points), 0)
-                        FROM predictions
-                        WHERE user_id = %s
-                    )
-                ) AS my_rank
-            FROM leagues l
-            JOIN league_members mine ON mine.league_id = l.id
-            WHERE mine.user_id = %s
-            ORDER BY l.created_at DESC
-        """, (session["user_id"], session["user_id"])).fetchall()
+    WITH my_leagues AS (
+        SELECT l.*
+        FROM leagues l
+        JOIN league_members mine ON mine.league_id = l.id
+        WHERE mine.user_id = %s
+    ),
+    member_scores AS (
+        SELECT lm.league_id, lm.user_id, u.username,
+               COALESCE(SUM(p.points), 0) AS points,
+               COUNT(p.id) AS predictions
+        FROM league_members lm
+        JOIN my_leagues ml ON ml.id = lm.league_id
+        JOIN users u ON u.id = lm.user_id
+        LEFT JOIN predictions p ON p.user_id = lm.user_id
+        GROUP BY lm.league_id, lm.user_id, u.username
+    ),
+    ranked_members AS (
+        SELECT league_id, user_id,
+               ROW_NUMBER() OVER (
+                   PARTITION BY league_id
+                   ORDER BY points DESC, predictions DESC, username
+               ) AS member_rank
+        FROM member_scores
+    ),
+    member_counts AS (
+        SELECT league_id, COUNT(*) AS member_count
+        FROM league_members
+        WHERE league_id IN (SELECT id FROM my_leagues)
+        GROUP BY league_id
+    )
+    SELECT ml.*, mc.member_count, rm.member_rank AS my_rank
+    FROM my_leagues ml
+    JOIN ranked_members rm
+        ON rm.league_id = ml.id AND rm.user_id = %s
+    JOIN member_counts mc ON mc.league_id = ml.id
+    ORDER BY ml.created_at DESC
+""", (session["user_id"], session["user_id"])).fetchall()
 
         public_leagues = db.execute("""
             SELECT l.*,
