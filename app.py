@@ -463,7 +463,7 @@ def home():
                 recent=recent, match_error=match_error,
                 standing_error=standing_error, news=news, manual=manual)
 
- @app.route("/fixtures")
+@app.route("/fixtures")
 def fixtures():
     matches, error = get_fixtures()
     matches = sorted(matches, key=lambda m: m.get("utcDate", ""))
