@@ -27,6 +27,7 @@ COMPETITION = "PL"
 
 _api_cache = {}
 _api_lock = Lock()
+_scores_sync_time = 0
 API_CACHE_SECONDS = 900
 
 class ReturningDictCursor(DictCursor):
@@ -224,8 +225,11 @@ def get_fixtures():
     }
     data, error = football_api(f"/competitions/{COMPETITION}/matches", params)
     matches = (data or {}).get("matches", [])
-    if matches:
+    global _scores_sync_time
+    now = datetime.now(timezone.utc).timestamp()
+    if matches and now - _scores_sync_time >= 60:
         sync_prediction_scores(matches)
+        _scores_sync_time = now
     return matches, error
 
 
