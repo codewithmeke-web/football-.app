@@ -697,6 +697,7 @@ def fixtures():
         "Fixtures",
         content,
         matches=week_matches,
+        week_matches=week_matches
         error=error,
         selected_matchday=selected_matchday,
         previous_week=previous_week,
