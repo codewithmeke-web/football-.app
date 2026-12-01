@@ -711,63 +711,255 @@ def match_detail(match_id):
 
     home_form = team_form(home_data, home_id)
     away_form = team_form(away_data, away_id)
-
+    
     content = """
+    <style>
+      .mc-section {
+        margin: 20px 0;
+        padding: 14px;
+        border: 1px solid #8884;
+        border-radius: 12px;
+      }
+      .mc-score {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        text-align: center;
+      }
+      .mc-team {
+        flex: 1;
+        font-weight: bold;
+      }
+      .mc-big-score {
+        font-size: 26px;
+        font-weight: bold;
+      }
+      .mc-event {
+        padding: 10px 0;
+        border-bottom: 1px solid #8883;
+      }
+      .mc-event:last-child {
+        border-bottom: 0;
+      }
+      .mc-stat {
+        display: grid;
+        grid-template-columns: 1fr 1.4fr 1fr;
+        gap: 8px;
+        padding: 9px 0;
+        border-bottom: 1px solid #8883;
+        text-align: center;
+      }
+      .mc-player {
+        padding: 7px;
+        margin: 4px 0;
+        border-radius: 7px;
+        background: #8882;
+        font-size: 13px;
+      }
+      .mc-muted {
+        opacity: .7;
+        font-size: 13px;
+      }
+    </style>
+
     <section class="panel">
-      <a href="{{ url_for('fixtures') }}">← Back to Matches</a>
+      <a href="{{ url_for('fixtures', gameweek=gameweek) }}">
+        ← Back to Matches
+      </a>
 
-      <h2>Match Details</h2>
+      {% set score = match.score.fullTime or {} %}
+      {% set home_stats = match.homeTeam.get('statistics') or {} %}
+      {% set away_stats = match.awayTeam.get('statistics') or {} %}
 
-      <div class="fixture">
-        <div style="flex:1"><b>{{ match.homeTeam.name }}</b></div>
-        <div style="text-align:center;min-width:90px">
-          <b class="score">
-            {% set score = match.score.fullTime or {} %}
-            {{ score.get('home', '-') }} - {{ score.get('away', '-') }}
-          </b>
-          <br><span class="small">{{ match.status.replace('_', ' ') }}</span>
+      <h2 style="text-align:center">Match Centre</h2>
+
+      <div class="mc-section">
+        <div class="mc-score">
+          <div class="mc-team">{{ match.homeTeam.name }}</div>
+          <div>
+            <div class="mc-big-score">
+              {{ score.get('home', '-') }} - {{ score.get('away', '-') }}
+            </div>
+            <div class="mc-muted">
+              {{ match.status.replace('_', ' ') }}
+            </div>
+          </div>
+          <div class="mc-team">{{ match.awayTeam.name }}</div>
         </div>
-        <div style="flex:1;text-align:right">
-          <b>{{ match.awayTeam.name }}</b>
-        </div>
+
+        <p class="small" style="text-align:center">
+          Kickoff: {{ match.utcDate[:16].replace('T', ' ') }} UTC<br>
+          Stadium: {{ match.venue or "Venue not available" }}<br>
+          Gameweek: {{ match.matchday or "-" }}
+        </p>
       </div>
 
-      <p class="small">
-  Kickoff: {{ match.utcDate[:16].replace('T', ' ') }} UTC<br>
-  Stadium: {{ match.venue or "Venue not available" }}<br>
-  Gameweek: {{ match.matchday or "-" }}
-</p>     
+      <div class="mc-section">
+        <h3>⚽ Goals and Assists</h3>
+        {% for goal in match.get('goals', []) %}
+          <div class="mc-event">
+            <strong>{{ goal.minute }}'
+              {% if goal.injuryTime %}+{{ goal.injuryTime }}{% endif %}
+            </strong>
+            · {{ goal.team.name }}<br>
+            ⚽ {{ goal.scorer.name if goal.scorer else "Unknown scorer" }}
+            {% if goal.assist %}
+              <br><span class="mc-muted">
+                Assist: {{ goal.assist.name }}
+              </span>
+            {% endif %}
+            {% if goal.type == 'PENALTY' %}
+              <span class="mc-muted"> (Penalty)</span>
+            {% elif goal.type == 'OWN' %}
+              <span class="mc-muted"> (Own goal)</span>
+            {% endif %}
+          </div>
+        {% else %}
+          <p class="mc-muted">No goal events available.</p>
+        {% endfor %}
+      </div>
 
-      <h3>{{ match.homeTeam.name }} — Last 5 Results</h3>
-      {% for game in home_form %}
-        <div class="fantasy-row">
-          <span>{{ game.opponent }}</span>
-          <strong>{{ game.score }} ·
-  <span style="color:{% if game.result == 'W' %}#20b978{% elif game.result == 'D' %}#f0b44c{% else %}#ef6262{% endif %}">
-    {{ game.result }}
-  </span>
-</strong>
-        </div>
-      {% else %}
-        <p class="small">No recent results available.</p>
-      {% endfor %}
+      <div class="mc-section">
+        <h3>🟨 Cards</h3>
+        {% for booking in match.get('bookings', []) %}
+          <div class="mc-event">
+            {{ booking.minute }}' · {{ booking.team.name }}<br>
+            {{ booking.player.name }}
+            —
+            {% if booking.card == 'RED' %}
+              🟥 Red card
+            {% elif booking.card == 'YELLOW_RED' %}
+              🟥 Second yellow / red
+            {% else %}
+              🟨 Yellow card
+            {% endif %}
+          </div>
+        {% else %}
+          <p class="mc-muted">No card events available.</p>
+        {% endfor %}
+      </div>
 
-      <h3>{{ match.awayTeam.name }} — Last 5 Results</h3>
-      {% for game in away_form %}
-        <div class="fantasy-row">
-          <span>{{ game.opponent }}</span>
-          <strong>{{ game.score }} ·
-  <span style="color:{% if game.result == 'W' %}#20b978{% elif game.result == 'D' %}#f0b44c{% else %}#ef6262{% endif %}">
-    {{ game.result }}
-  </span>
-</strong>
-        </div>
-      {% else %}
-        <p class="small">No recent results available.</p>
-      {% endfor %}
+      <div class="mc-section">
+        <h3>🔄 Substitutions</h3>
+        {% for sub in match.get('substitutions', []) %}
+          <div class="mc-event">
+            {{ sub.minute }}' · {{ sub.team.name }}<br>
+            <span style="color:#20b978">
+              ↑ {{ sub.playerIn.name if sub.playerIn else "Player in" }}
+            </span>
+            <br>
+            <span style="color:#ef6262">
+              ↓ {{ sub.playerOut.name if sub.playerOut else "Player out" }}
+            </span>
+          </div>
+        {% else %}
+          <p class="mc-muted">No substitution details available.</p>
+        {% endfor %}
+      </div>
+
+      <div class="mc-section">
+        <h3>📊 Match Statistics</h3>
+
+        {% if home_stats or away_stats %}
+          {% for key, label in [
+            ('ball_possession', 'Possession'),
+            ('shots', 'Shots'),
+            ('shots_on_goal', 'Shots on target'),
+            ('corner_kicks', 'Corners'),
+            ('fouls', 'Fouls'),
+            ('offsides', 'Offsides'),
+            ('saves', 'Saves'),
+            ('yellow_cards', 'Yellow cards'),
+            ('red_cards', 'Red cards')
+          ] %}
+            {% if key in home_stats or key in away_stats %}
+              <div class="mc-stat">
+                <strong>{{ home_stats.get(key, '-') }}{% if key == 'ball_possession' and key in home_stats %}%{% endif %}</strong>
+                <span>{{ label }}</span>
+                <strong>{{ away_stats.get(key, '-') }}{% if key == 'ball_possession' and key in away_stats %}%{% endif %}</strong>
+              </div>
+            {% endif %}
+          {% endfor %}
+        {% else %}
+          <p class="mc-muted">
+            Match statistics are not available from the provider.
+          </p>
+        {% endif %}
+      </div>
+
+      <div class="mc-section">
+        <h3>📋 Starting Lineups</h3>
+
+        {% for team, label in [
+          (match.homeTeam, 'Home'),
+          (match.awayTeam, 'Away')
+        ] %}
+          <h4>{{ team.name }} — {{ team.formation or "Formation unavailable" }}</h4>
+
+          {% for player in team.get('lineup', []) %}
+            <div class="mc-player">
+              {{ player.shirtNumber or '-' }}.
+              {{ player.name }}
+              <span class="mc-muted">
+                · {{ player.position or "Position unavailable" }}
+              </span>
+            </div>
+          {% else %}
+            <p class="mc-muted">Starting lineup not available.</p>
+          {% endfor %}
+
+          <h4>Substitutes</h4>
+          {% for player in team.get('bench', []) %}
+            <div class="mc-player">
+              {{ player.shirtNumber or '-' }}.
+              {{ player.name }}
+              <span class="mc-muted">
+                · {{ player.position or "Position unavailable" }}
+              </span>
+            </div>
+          {% else %}
+            <p class="mc-muted">Substitute list not available.</p>
+          {% endfor %}
+        {% endfor %}
+      </div>
+
+      <div class="mc-section">
+        <h3>{{ match.homeTeam.name }} — Last 5 Results</h3>
+        {% for game in home_form %}
+          <div class="fantasy-row">
+            <span>{{ game.opponent }}</span>
+            <strong>
+              {{ game.score }} ·
+              <span style="color:{% if game.result == 'W' %}#20b978{% elif game.result == 'D' %}#f0b44c{% else %}#ef6262{% endif %}">
+                {{ game.result }}
+              </span>
+            </strong>
+          </div>
+        {% else %}
+          <p class="small">No recent results available.</p>
+        {% endfor %}
+      </div>
+
+      <div class="mc-section">
+        <h3>{{ match.awayTeam.name }} — Last 5 Results</h3>
+        {% for game in away_form %}
+          <div class="fantasy-row">
+            <span>{{ game.opponent }}</span>
+            <strong>
+              {{ game.score }} ·
+              <span style="color:{% if game.result == 'W' %}#20b978{% elif game.result == 'D' %}#f0b44c{% else %}#ef6262{% endif %}">
+                {{ game.result }}
+              </span>
+            </strong>
+          </div>
+        {% else %}
+          <p class="small">No recent results available.</p>
+        {% endfor %}
+      </div>
     </section>
     """
-
+    
     return page(
         "Match Details",
         content,
