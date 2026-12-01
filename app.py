@@ -501,7 +501,7 @@ def fixtures():
         )
     week_matches = [
         m for m in matches
-        if m.get("matchday") == selected_matchday
+        if int(m.get("matchday") or 0) == int(selected_matchday or 0)
     ][:10]
 
     if selected_matchday in gameweeks:
