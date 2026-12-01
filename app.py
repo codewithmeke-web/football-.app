@@ -496,79 +496,147 @@ def fixtures():
         next_week = None
 
     content = """
-    <section class="panel">
-      <h2>Premier League Matches</h2>
+    <style>
+      .matches-phone {
+        max-width: 480px;
+        width: 100%;
+        margin: 0 auto;
+        overflow: hidden;
+      }
+      .match-tabs {
+        display: flex;
+        gap: 24px;
+        justify-content: center;
+        border-bottom: 1px solid #8884;
+        margin-bottom: 16px;
+      }
+      .match-tabs a {
+        padding: 12px 18px;
+        color: inherit;
+        text-decoration: none;
+        font-weight: bold;
+      }
+      .match-tabs a:focus {
+        border-bottom: 3px solid #16a34a;
+      }
+      .match-slider {
+        display: flex;
+        width: 200%;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        scrollbar-width: none;
+      }
+      .match-slider::-webkit-scrollbar {
+        display: none;
+      }
+      .match-panel {
+        flex: 0 0 50%;
+        width: 50%;
+        min-width: 0;
+        scroll-snap-align: start;
+      }
+      .gameweek-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 18px 0;
+      }
+      .gameweek-heading a {
+        font-size: 30px;
+        text-decoration: none;
+        color: inherit;
+        padding: 4px 14px;
+      }
+      .gameweek-heading strong {
+        font-size: 20px;
+      }
+      .match-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 16px 10px;
+        margin-bottom: 10px;
+        border: 1px solid #8884;
+        border-radius: 12px;
+        color: inherit;
+        text-decoration: none;
+      }
+      .match-team {
+        flex: 1;
+        font-weight: bold;
+        font-size: 13px;
+      }
+      .match-score {
+        min-width: 65px;
+        text-align: center;
+        font-weight: bold;
+        font-size: 16px;
+      }
+      .match-team:last-child {
+        text-align: right;
+      }
+    </style>
 
-      <p class="small">
-        Fixtures, results and live scores supplied by football-data.org.
-      </p>
-
+    <div class="matches-phone">
       {% if error %}
         <div class="flash warning">{{ error }}</div>
       {% endif %}
 
-      <div class="week-navigation">
-        {% if previous_week %}
-          <a href="{{ url_for('fixtures', gameweek=previous_week) }}">
-            ← Previous
-          </a>
-        {% else %}
-          <span class="disabled">← Previous</span>
-        {% endif %}
-
-        <strong>Gameweek {{ selected_matchday or "-" }}</strong>
-
-        {% if next_week %}
-          <a href="{{ url_for('fixtures', gameweek=next_week) }}">
-            Next →
-          </a>
-        {% else %}
-          <span class="disabled">Next →</span>
-        {% endif %}
+      <div class="match-tabs">
+        <a href="#matches-panel">Matches</a>
+        <a href="#table-panel">Table</a>
       </div>
 
-      {% for m in week_matches %}
-        <a href="{{ url_for('match_detail', match_id=m.id, gameweek=selected_matchday) }}" style="text-decoration:none;color:inherit">
-<div class="fixture">
-          <div style="flex:1">
-            <b>{{ m.homeTeam.name }}</b><br>
-            <span class="small">
-              {{ m.utcDate[:16].replace('T',' ') }} UTC
-            </span>
+      <div class="match-slider">
+        <section class="match-panel" id="matches-panel">
+          <div class="gameweek-heading">
+            {% if previous_week %}
+              <a href="{{ url_for('fixtures', gameweek=previous_week) }}">&#10094;</a>
+            {% else %}
+              <span></span>
+            {% endif %}
+
+            <strong>GAMEWEEK {{ selected_matchday or "-" }}</strong>
+
+            {% if next_week %}
+              <a href="{{ url_for('fixtures', gameweek=next_week) }}">&#10095;</a>
+            {% else %}
+              <span></span>
+            {% endif %}
           </div>
 
-          <div style="text-align:center;min-width:90px">
-            <b class="score">
-              {% set score = m.score.fullTime or {} %}
-              {% if score.home is not none and score.away is not none %}
-                {{ score.home }} - {{ score.away }}
-              {% else %}
-                {{ m.status.replace('_', ' ') }}
-              {% endif %}
-            </b>
-            <br>
-            <span class="small">
-              {% if m.status in ('IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT') %}
-                LIVE
-              {% elif m.status == 'FINISHED' %}
-                FULL TIME
-              {% else %}
-                Matchday {{ m.matchday or '-' }}
-              {% endif %}
-            </span>
-          </div>
+          {% for m in week_matches %}
+            <a class="match-row"
+               href="{{ url_for('match_detail', match_id=m.id, gameweek=selected_matchday) }}">
+              <span class="match-team">{{ m.homeTeam.name }}</span>
 
-          <div style="flex:1;text-align:right">
-            <b>{{ m.awayTeam.name }}</b>
-          </div>
-        </div>
-       </a>
-      {% else %}
-        <p class="small">No matches available for this gameweek.</p>
-      {% endfor %}
-    </section>
+              <span class="match-score">
+                {% set score = m.score.fullTime or {} %}
+                {% if m.status in ('IN_PLAY', 'PAUSED', 'EXTRA_TIME', 'PENALTY_SHOOTOUT', 'FINISHED') and score.home is not none and score.away is not none %}
+                  {{ score.home }} - {{ score.away }}
+                {% else %}
+                  VS
+                {% endif %}
+              </span>
+
+              <span class="match-team">{{ m.awayTeam.name }}</span>
+            </a>
+          {% else %}
+            <p class="small">No matches available for this gameweek.</p>
+          {% endfor %}
+        </section>
+
+        <section class="match-panel" id="table-panel">
+          <h3 style="text-align:center">Table</h3>
+          <p class="small" style="text-align:center">
+            We'll connect the league standings here in the next step.
+          </p>
+        </section>
+      </div>
+    </div>
     """
-
+    
     return page(
         "Fixtures",
         content,
