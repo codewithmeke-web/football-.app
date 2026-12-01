@@ -234,10 +234,9 @@ def football_api(path, params=None):
 
 def get_fixtures():
     today = datetime.now(timezone.utc).date()
-    params = {
-        "dateFrom": (today - timedelta(days=7)).isoformat(),
-        "dateTo": (today + timedelta(days=35)).isoformat()
-    }
+    season = today.year if today.month >= 7 else today.year - 1
+    params = {"season": season}     
+         
     data, error = football_api(f"/competitions/{COMPETITION}/matches", params)
     matches = (data or {}).get("matches", [])
     global _scores_sync_time
@@ -468,6 +467,16 @@ def fixtures():
     matches, error = get_fixtures()
     matches = sorted(matches, key=lambda m: m.get("utcDate", ""))
 
+    standings, standing_error = football_api(
+        f"/competitions/{COMPETITION}/standings"
+    )
+    table = []
+    if standings:
+        for group in standings.get("standings", []):
+            if group.get("type") == "TOTAL":
+                table = group.get("table", [])
+                break
+    
     gameweeks = sorted({
         m.get("matchday")
         for m in matches
@@ -477,8 +486,19 @@ def fixtures():
     selected_matchday = request.args.get("gameweek", type=int)
 
     if selected_matchday not in gameweeks:
-        selected_matchday = gameweeks[0] if gameweeks else None
-
+        upcoming_weeks = [
+            m.get("matchday")
+            for m in matches
+            if m.get("matchday") is not None
+            and m.get("status") in (
+                "SCHEDULED", "TIMED", "IN_PLAY", "PAUSED",
+                "EXTRA_TIME", "PENALTY_SHOOTOUT"
+            )
+        ]
+        selected_matchday = (
+            min(upcoming_weeks) if upcoming_weeks
+            else (gameweeks[-1] if gameweeks else None)
+        )
     week_matches = [
         m for m in matches
         if m.get("matchday") == selected_matchday
@@ -626,13 +646,49 @@ def fixtures():
             <p class="small">No matches available for this gameweek.</p>
           {% endfor %}
         </section>
-
+        
         <section class="match-panel" id="table-panel">
-          <h3 style="text-align:center">Table</h3>
-          <p class="small" style="text-align:center">
-            We'll connect the league standings here in the next step.
-          </p>
-        </section>
+  <div style="overflow-x:auto; border-radius:12px;">
+    <table style="width:100%; min-width:430px; border-collapse:collapse; font-size:12px; text-align:center;">
+      <thead>
+        <tr style="background:#39205d; color:white;">
+          <th>#</th>
+          <th style="text-align:left;">Team</th>
+          <th>P</th>
+          <th>W</th>
+          <th>D</th>
+          <th>L</th>
+          <th>GD</th>
+          <th>Pts</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for team in table %}
+        <tr style="border-bottom:1px solid #8884;">
+          <td>{{ team.position }}</td>
+          <td style="text-align:left; white-space:nowrap;">
+            {% if team.team.crest %}
+              <img src="{{ team.team.crest }}" style="width:20px; height:20px; object-fit:contain; vertical-align:middle; margin-right:6px;">
+            {% endif %}
+            {{ team.team.shortName or team.team.name }}
+          </td>
+          <td>{{ team.playedGames }}</td>
+          <td>{{ team.won }}</td>
+          <td>{{ team.draw }}</td>
+          <td>{{ team.lost }}</td>
+          <td>{{ team.goalDifference }}</td>
+          <td><strong>{{ team.points }}</strong></td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="8">Standings are not available yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+      
       </div>
     </div>
     """
@@ -645,6 +701,7 @@ def fixtures():
         selected_matchday=selected_matchday,
         previous_week=previous_week,
         next_week=next_week
+        table=table
     )
 @app.route("/match/<int:match_id>")
 def match_detail(match_id):
