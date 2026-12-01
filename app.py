@@ -529,32 +529,43 @@ def fixtures():
         justify-content: center;
         border-bottom: 1px solid #8884;
         margin-bottom: 16px;
-      }
-      .match-tabs a {
-        padding: 12px 18px;
-        color: inherit;
-        text-decoration: none;
-        font-weight: bold;
-      }
-      .match-tabs a:focus {
-        border-bottom: 3px solid #16a34a;
-      }
+      } 
+      
+      .match-tab {
+  padding: 12px 18px;
+  color: inherit;
+  background: transparent;
+  border: none;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.match-tab.active {
+  border-bottom: 3px solid #16a34a;
+}
+
       .match-slider {
-        display: flex;
-        width: 200%;
-        overflow-x: auto;
-        scroll-snap-type: x mandatory;
-        scrollbar-width: none;
-      }
-      .match-slider::-webkit-scrollbar {
-        display: none;
-      }
-      .match-panel {
-        flex: 0 0 50%;
-        width: 50%;
-        min-width: 0;
-        scroll-snap-align: start;
-      }
+  display: flex;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  gap: 0;
+}
+
+.match-slider::-webkit-scrollbar {
+  display: none;
+}
+
+.match-panel {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 100%;
+  box-sizing: border-box;
+  scroll-snap-align: start;
+}
       .gameweek-heading {
         display: flex;
         align-items: center;
@@ -604,9 +615,9 @@ def fixtures():
       {% endif %}
 
       <div class="match-tabs">
-        <a href="#matches-panel">Matches</a>
-        <a href="#table-panel">Table</a>
-      </div>
+  <button type="button" class="match-tab active" data-index="0">Matches</button>
+  <button type="button" class="match-tab" data-index="1">Table</button>
+</div>
 
       <div class="match-slider">
         <section class="match-panel" id="matches-panel">
@@ -1708,6 +1719,29 @@ def predictions():
         });
       })();
     </script>
+    const matchesSlider = document.querySelector(".match-slider");
+const matchTabs = document.querySelectorAll(".match-tab");
+
+matchTabs.forEach((tab) => {
+  tab.addEventListener("click", () => {
+    const index = Number(tab.dataset.index);
+
+    matchesSlider.scrollTo({
+      left: index * matchesSlider.clientWidth,
+      behavior: "smooth"
+    });
+  });
+});
+
+matchesSlider.addEventListener("scroll", () => {
+  const index = Math.round(
+    matchesSlider.scrollLeft / matchesSlider.clientWidth
+  );
+
+  matchTabs.forEach((tab, i) => {
+    tab.classList.toggle("active", i === index);
+  });
+});
     """
 
     return page(
