@@ -700,7 +700,7 @@ def fixtures():
         error=error,
         selected_matchday=selected_matchday,
         previous_week=previous_week,
-        next_week=next_week
+        next_week=next_week,
         table=table
     )
 @app.route("/match/<int:match_id>")
