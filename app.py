@@ -306,7 +306,7 @@ updateIndicator();
 
             document.querySelector(".bottom-nav").innerHTML = newNav.innerHTML;
             document.title = doc.title;
-            updateIndicator():
+            updateIndicator();
 
             if (addHistory) {
                 history.pushState({}, "", response.url);
