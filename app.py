@@ -233,7 +233,69 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 <a href="{{ url_for('predictions') }}" class="{% if request.endpoint=='predictions' %}active{% endif %}"><span class="nav-icon">🏆</span>Fantasy</a>
 <a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
 <a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings','profile') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a></nav>
-<div class="wrap">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
+<div class="wrap" id="app-content">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
+<script>
+(function () {
+    async function loadPage(url, addHistory = true) {
+        const content = document.getElementById("app-content");
+
+        try {
+            const response = await fetch(url, {
+                headers: {"X-Requested-With": "XMLHttpRequest"}
+            });
+
+            if (!response.ok) throw new Error("Page loading failed");
+
+            const html = await response.text();
+            const doc = new DOMParser().parseFromString(html, "text/html");
+
+            const newContent = doc.getElementById("app-content");
+            const newNav = doc.querySelector(".bottom-nav");
+
+            if (!newContent || !newNav) throw new Error("Page content missing");
+
+            content.innerHTML = newContent.innerHTML;
+
+            document.querySelector(".bottom-nav").innerHTML = newNav.innerHTML;
+            document.title = doc.title;
+
+            if (addHistory) {
+                history.pushState({}, "", response.url);
+            }
+
+            window.scrollTo(0, 0);
+
+            content.querySelectorAll("script").forEach(oldScript => {
+                const newScript = document.createElement("script");
+
+                Array.from(oldScript.attributes).forEach(attribute => {
+                    newScript.setAttribute(attribute.name, attribute.value);
+                });
+
+                newScript.textContent = oldScript.textContent;
+                oldScript.replaceWith(newScript);
+            });
+
+        } catch (error) {
+            window.location.href = url;
+        }
+    }
+
+    document.addEventListener("click", function (event) {
+        const link = event.target.closest(".bottom-nav a");
+
+        if (!link || event.ctrlKey || event.metaKey ||
+            event.shiftKey || event.altKey) return;
+
+        event.preventDefault();
+        loadPage(link.href);
+    });
+
+    window.addEventListener("popstate", function () {
+        loadPage(window.location.href, false);
+    });
+})();
+</script>
 </body></html>"""
 
 
