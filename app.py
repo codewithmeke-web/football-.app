@@ -271,10 +271,15 @@ function updateIndicator() {
 
     if (!nav || !indicator || !active) return;
 
-    indicator.style.left =
-        (active.offsetLeft + active.offsetWidth / 2 -
-        indicator.offsetWidth / 2) + "px";
-}
+    const navRect = nav.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+
+    const position =
+        activeRect.left + activeRect.width / 2 -
+        navRect.left - indicator.offsetWidth / 2;
+
+    indicator.style.left = position + "px";
+} 
 
 window.addEventListener("resize", updateIndicator);
 updateIndicator();
