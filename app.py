@@ -216,6 +216,28 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 :root{--bg:#071522;--panel:#10283a;--line:#203e53;--green:#20b978;--muted:#a9bdcb}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:88px}
 .wrap{width:min(1150px,94%);margin:22px auto}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;margin:16px 0}
+.main-slider{
+    display:flex;
+    width:100%;
+    overflow-x:auto;
+    overflow-y:hidden;
+    scroll-snap-type:x mandatory;
+    scrollbar-width:none;
+    -webkit-overflow-scrolling:touch;
+    scroll-behavior:smooth;
+}
+
+.main-slider::-webkit-scrollbar{
+    display:none;
+}
+
+.main-slide{
+    flex:0 0 100%;
+    width:100%;
+    min-width:100%;
+    scroll-snap-align:start;
+    overflow-x:hidden;
+}
 h2{font-size:20px;margin:0 0 14px}h3{margin:8px 0}a{color:#65dca5}input,select,textarea{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #35536a;border-radius:9px;background:#071a29;color:white}
 textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display:inline-block;border:0;border-radius:9px;padding:11px 15px;background:var(--green);color:#041b13;font-weight:800;text-decoration:none;cursor:pointer}
 .secondary{background:#29465b;color:#fff}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px 7px;border-bottom:1px solid #294457;white-space:nowrap}th{color:#9fb5c5;font-size:11px;text-transform:uppercase}
@@ -254,42 +276,177 @@ pointer-events:none;
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:190px;padding:18px}.wrap{width:94%}}@media(max-width:380px){.fantasy-tabs button{font-size:10px}.fantasy-grid{grid-template-columns:1fr 48px 1fr}}
 </style></head><body>
 <nav class="bottom-nav">
-<a href="{{ url_for('home') }}" class="{% if request.endpoint=='home' %}active{% endif %}"><span class="nav-icon">⌂</span>Home</a>
-<a href="{{ url_for('fixtures') }}" class="{% if request.endpoint in ('fixtures','match_detail') %}active{% endif %}"><span class="nav-icon">⚽</span>Matches</a>
-<a href="{{ url_for('predictions') }}" class="{% if request.endpoint=='predictions' %}active{% endif %}"><span class="nav-icon">🏆</span>Fantasy</a>
-<a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
-<a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings','profile') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a>
+<a href="{{ url_for('home') }}" data-section="home" class="{% if request.endpoint in ('home','news_page') %}active{% endif %}"><span class="nav-icon">⌂</span>Home</a>
+<a href="{{ url_for('fixtures') }}" data-section="matches" class="{% if request.endpoint in ('fixtures','match_detail') %}active{% endif %}"><span class="nav-icon">⚽</span>Matches</a>
+<a href="{{ url_for('predictions') }}" data-section="fantasy" class="{% if request.endpoint=='predictions' %}active{% endif %}"><span class="nav-icon">🏆</span>Fantasy</a>
+<a href="{{ url_for('leagues') }}" data-section="league" class="{% if request.endpoint in ('leagues','league_detail','join_league') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
+<a href="{{ url_for('settings') }}" data-section="settings" class="{% if request.endpoint in ('settings','profile','clubs','admin') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a>
 <span class="nav-indicator" id="nav-indicator"></span>
 </nav> 
-<div class="wrap" id="app-content">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
+<div class="main-slider" id="app-content">
+
+    <section class="main-slide" data-section="home" data-url="{{ url_for('home') }}">
+        <div class="wrap main-slide-content">
+            {% if active_section == 'home' %}
+                {% with messages=get_flashed_messages(with_categories=true) %}
+                    {% for category,message in messages %}
+                        <div class="flash {{ category }}">{{ message }}</div>
+                    {% endfor %}
+                {% endwith %}
+                {{ content|safe }}
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="main-slide" data-section="matches" data-url="{{ url_for('fixtures') }}">
+        <div class="wrap main-slide-content">
+            {% if active_section == 'matches' %}
+                {% with messages=get_flashed_messages(with_categories=true) %}
+                    {% for category,message in messages %}
+                        <div class="flash {{ category }}">{{ message }}</div>
+                    {% endfor %}
+                {% endwith %}
+                {{ content|safe }}
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="main-slide" data-section="fantasy" data-url="{{ url_for('predictions') }}">
+        <div class="wrap main-slide-content">
+            {% if active_section == 'fantasy' %}
+                {% with messages=get_flashed_messages(with_categories=true) %}
+                    {% for category,message in messages %}
+                        <div class="flash {{ category }}">{{ message }}</div>
+                    {% endfor %}
+                {% endwith %}
+                {{ content|safe }}
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="main-slide" data-section="league" data-url="{{ url_for('leagues') }}">
+        <div class="wrap main-slide-content">
+            {% if active_section == 'league' %}
+                {% with messages=get_flashed_messages(with_categories=true) %}
+                    {% for category,message in messages %}
+                        <div class="flash {{ category }}">{{ message }}</div>
+                    {% endfor %}
+                {% endwith %}
+                {{ content|safe }}
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="main-slide" data-section="settings" data-url="{{ url_for('settings') }}">
+        <div class="wrap main-slide-content">
+            {% if active_section == 'settings' %}
+                {% with messages=get_flashed_messages(with_categories=true) %}
+                    {% for category,message in messages %}
+                        <div class="flash {{ category }}">{{ message }}</div>
+                    {% endfor %}
+                {% endwith %}
+                {{ content|safe }}
+            {% endif %}
+        </div>
+    </section>
+ 
+</div> 
 <script>
 (function () {
-function updateIndicator() {
     const nav = document.querySelector(".bottom-nav");
+    const slider = document.getElementById("app-content");
+
+    if (!nav || !slider) return;
+
+    const links = Array.from(nav.querySelectorAll("a[data-section]"));
+    const slides = Array.from(slider.querySelectorAll(".main-slide"));
     const indicator = document.getElementById("nav-indicator");
-    const active = nav?.querySelector("a.active");
 
-    if (!nav || !indicator || !active) return;
+    function getSlide(section) {
+        return slides.find(slide => slide.dataset.section === section);
+    }
 
-    const navRect = nav.getBoundingClientRect();
-    const activeRect = active.getBoundingClientRect();
+    function updateIndicator() {
+        const active = nav.querySelector("a.active");
+        if (!indicator || !active) return;
 
-    const position =
-        activeRect.left + activeRect.width / 2 -
-        navRect.left - indicator.offsetWidth / 2;
+        const navRect = nav.getBoundingClientRect();
+        const activeRect = active.getBoundingClientRect();
 
-    indicator.style.left = position + "px";
-} 
+        indicator.style.left =
+            activeRect.left + activeRect.width / 2 -
+            navRect.left - indicator.offsetWidth / 2 + "px";
+    }
 
-window.addEventListener("resize", updateIndicator);
-updateIndicator();
+    function setActive(section) {
+        links.forEach(link => {
+            link.classList.toggle(
+                "active",
+                link.dataset.section === section
+            );
+        });
 
-    async function loadPage(url, addHistory = true) {
-        const content = document.getElementById("app-content");
+        updateIndicator();
+    }
 
+    function sectionFromPath(path) {
+        if (path === "/" || path === "/news") return "home";
+        if (path === "/fixtures" || path.startsWith("/match/")) return "matches";
+        if (path === "/predictions") return "fantasy";
+
+        if (path === "/leagues" || path.startsWith("/league/")) {
+            return "league";
+        }
+
+        if (
+            path === "/settings" ||
+            path === "/profile" ||
+            path === "/clubs" ||
+            path === "/admin"
+        ) {
+            return "settings";
+        }
+
+        return null;
+    }
+
+    function runScripts(container) {
+        container.querySelectorAll("script").forEach(oldScript => {
+            const newScript = document.createElement("script");
+
+            Array.from(oldScript.attributes).forEach(attribute => {
+                newScript.setAttribute(attribute.name, attribute.value);
+            });
+
+            newScript.textContent = oldScript.textContent;
+            oldScript.replaceWith(newScript);
+        });
+    }
+
+    async function loadSection(section, url) {
+    const slide = getSlide(section);
+    if (!slide) return false;
+
+    const content = slide.querySelector(".main-slide-content");
+    if (!content) return false;
+
+    if (slide._loadingPromise) {
+        if (slide._loadingUrl === url) {
+            return slide._loadingPromise;
+        }
+
+        await slide._loadingPromise;
+        return loadSection(section, url);
+    }
+
+    slide._loadingUrl = url;
+
+    slide._loadingPromise = (async () => {
         try {
             const response = await fetch(url, {
-                headers: {"X-Requested-With": "XMLHttpRequest"}
+                headers: {
+                    "X-Requested-With": "XMLHttpRequest"
+                }
             });
 
             if (!response.ok) throw new Error("Page loading failed");
@@ -297,171 +454,226 @@ updateIndicator();
             const html = await response.text();
             const doc = new DOMParser().parseFromString(html, "text/html");
 
-            const newContent = doc.getElementById("app-content");
-            const newNav = doc.querySelector(".bottom-nav");
+            const newSlide = doc.querySelector(
+                '.main-slide[data-section="' + section + '"]'
+            );
 
-            if (!newContent || !newNav) throw new Error("Page content missing");
-            const currentNav = document.querySelector(".bottom-nav");
-const currentLinks = Array.from(currentNav.querySelectorAll("a"));
-const nextLinks = Array.from(newNav.querySelectorAll("a"));
+            if (!newSlide) throw new Error("Section content missing");
 
-const currentIndex = currentLinks.findIndex(
-    link => link.classList.contains("active")
-);
+            const newContent = newSlide.querySelector(".main-slide-content");
+            if (!newContent) throw new Error("Page content missing");
 
-const nextIndex = nextLinks.findIndex(
-    link => link.classList.contains("active")
-);
+            content.innerHTML = newContent.innerHTML;
+            slide.dataset.loaded = "true";
+            slide.dataset.url = url;
 
-const direction = nextIndex >= currentIndex ? 1 : -1;
+            document.title = doc.title;
+            runScripts(content);
 
-const reduceMotion = window.matchMedia(
-    "(prefers-reduced-motion: reduce)"
-).matches;
-
-const shouldAnimate =
-    !reduceMotion &&
-    content.animate &&
-    currentIndex !== -1 &&
-    nextIndex !== -1 &&
-    currentIndex !== nextIndex;
-
-if (shouldAnimate) {
-    const exitAnimation = content.animate(
-        [
-            { transform: "translateX(0)" },
-            { transform: `translateX(${-direction * 100}vw)` }
-        ],
-        {
-            duration: 220,
-            easing: "ease-in",
-            fill: "forwards"
-        }
-    );
-
-    try {
-        await exitAnimation.finished;
-    } catch (error) {
-        // Ignore animation cancellation.
-    }
-
-    exitAnimation.cancel();
-}
-
-content.innerHTML = newContent.innerHTML;
-currentNav.innerHTML = newNav.innerHTML;
-document.title = doc.title;
-
-updateIndicator();
-
-if (shouldAnimate) {
-    content.animate(
-        [
-            { transform: `translateX(${direction * 100}vw)` },
-            { transform: "translateX(0)" }
-        ],
-        {
-            duration: 260,
-            easing: "ease-out"
-        }
-    );
-}
-            if (addHistory) {
-                history.pushState({}, "", response.url);
-            }
-
-            window.scrollTo(0, 0);
-
-            content.querySelectorAll("script").forEach(oldScript => {
-                const newScript = document.createElement("script");
-
-                Array.from(oldScript.attributes).forEach(attribute => {
-                    newScript.setAttribute(attribute.name, attribute.value);
-                });
-
-                newScript.textContent = oldScript.textContent;
-                oldScript.replaceWith(newScript);
-            });
-
+            return true;
         } catch (error) {
             window.location.href = url;
+            return false;
+        } finally {
+            slide._loadingPromise = null;
+            slide._loadingUrl = null;
         }
+    })();
+
+    return slide._loadingPromise;
+}
+
+    let navigationId = 0;
+
+async function openSection(section, url, addHistory = true) {
+    const requestId = ++navigationId;
+    const slide = getSlide(section);
+
+    if (!slide) return;
+
+    if (slide.dataset.loaded !== "true") {
+        const loaded = await loadSection(section, url);
+        if (!loaded) return;
     }
 
-    document.addEventListener("click", function (event) {
-        const link = event.target.closest(".bottom-nav a");
+    if (requestId !== navigationId) return;
 
-        if (!link || event.ctrlKey || event.metaKey ||
-            event.shiftKey || event.altKey) return;
+    slide.dataset.url = url;
+    setActive(section);
 
-        event.preventDefault();
-        loadPage(link.href);
+    slider.scrollTo({
+        left: slides.indexOf(slide) * slider.clientWidth,
+        behavior: "smooth"
     });
 
-    window.addEventListener("popstate", function () {
-    loadPage(window.location.href, false);
-});
+    if (addHistory) {
+        history.pushState({ section: section }, "", url);
+    }
+}
 
-const contentArea = document.getElementById("app-content");
+    const initialLink = nav.querySelector("a.active");
+    const initialSection = initialLink?.dataset.section || "home";
+    const initialSlide = getSlide(initialSection);
 
-let touchStartX = null;
-let touchStartY = null;
+    if (initialSlide) {
+        initialSlide.dataset.loaded = "true";
+        initialSlide.dataset.url = window.location.href;
 
-contentArea.addEventListener("touchstart", function (event) {
-    if (event.target.closest(
-        ".slider, .match-slider, input, textarea, select, button, [contenteditable='true']"
-    )) {
-        touchStartX = null;
-        return;
+        slider.scrollLeft = slides.indexOf(initialSlide) * slider.clientWidth;
     }
 
-    touchStartX = event.touches[0].clientX;
-    touchStartY = event.touches[0].clientY;
-}, { passive: true });
+    links.forEach(link => {
+        link.addEventListener("click", event => {
+            if (
+                event.ctrlKey || event.metaKey ||
+                event.shiftKey || event.altKey
+            ) return;
 
-contentArea.addEventListener("touchend", function (event) {
-    if (touchStartX === null) return;
+            event.preventDefault();
 
-    const endX = event.changedTouches[0].clientX;
-    const endY = event.changedTouches[0].clientY;
+            const slide = getSlide(link.dataset.section);
 
-    const differenceX = endX - touchStartX;
-    const differenceY = endY - touchStartY;
+            if (slide && slide.dataset.url !== link.href) {
+                slide.dataset.loaded = "false";
+            }
+            openSection(link.dataset.section, link.href);
+        });
+    });
 
-    touchStartX = null;
-    touchStartY = null;
+    slider.addEventListener("click", event => {
+        const link = event.target.closest("a");
 
-    if (
-        Math.abs(differenceX) < 70 ||
-        Math.abs(differenceX) < Math.abs(differenceY) * 1.3
-    ) {
-        return;
-    }
+        if (!link || !slider.contains(link)) return;
 
-    const links = Array.from(
-        document.querySelectorAll(".bottom-nav a")
-    );
+        if (
+            event.ctrlKey || event.metaKey ||
+            event.shiftKey || event.altKey ||
+            link.target === "_blank"
+        ) return;
 
-    const currentIndex = links.findIndex(
-        link => link.classList.contains("active")
-    );
+        const url = new URL(link.href, window.location.href);
 
-    const nextIndex = currentIndex + (differenceX < 0 ? 1 : -1);
+        if (url.origin !== window.location.origin) return;
 
-    if (nextIndex < 0 || nextIndex >= links.length) return;
+        if (
+            url.pathname === window.location.pathname &&
+            url.search === window.location.search &&
+            url.hash
+        ) return;
 
-    loadPage(links[nextIndex].href);
-}, { passive: true });
+        const section = sectionFromPath(url.pathname);
+        if (!section) return;
 
+        event.preventDefault();
+        event.stopPropagation();
+
+        const slide = getSlide(section);
+
+        if (slide) {
+            slide.dataset.loaded = "false";
+        }
+
+        openSection(section, url.href);
+    });
+
+    slider.addEventListener("scroll", () => {
+        const index = Math.round(slider.scrollLeft / slider.clientWidth);
+        const slide = slides[index];
+
+        if (!slide) return;
+
+        const section = slide.dataset.section;
+        setActive(section);
+
+        if (
+            slide.dataset.loaded !== "true" &&
+            slide.dataset.loading !== "true" &&
+            !slide._loadingPromise
+        ) {
+            const link = links.find(
+                item => item.dataset.section === section
+            );
+
+            if (link) {
+                slide.dataset.loading = "true";
+
+                loadSection(section, link.href).finally(() => {
+                    delete slide.dataset.loading;
+                });
+            }
+        }
+     }, { passive: true });
+
+    slider.addEventListener("scrollend", () => {
+        const index = Math.round(slider.scrollLeft / slider.clientWidth);
+        const slide = slides[index];
+
+        if (!slide) return;
+
+        const section = slide.dataset.section;
+        const link = links.find(item => item.dataset.section === section);
+
+        if (!link) return;
+
+        const targetUrl = slide.dataset.url || link.href;
+
+        if (
+            window.location.pathname + window.location.search + window.location.hash !==
+            new URL(targetUrl, window.location.href).pathname +
+            new URL(targetUrl, window.location.href).search +
+            new URL(targetUrl, window.location.href).hash
+        ) {
+            history.pushState({ section: section }, "", targetUrl);
+        }
+    });
+
+    window.addEventListener("popstate", () => {
+        const section = sectionFromPath(window.location.pathname);
+
+        if (!section) {
+            window.location.reload();
+            return;
+        }
+
+        const slide = getSlide(section);
+
+        if (slide) {
+            slide.dataset.loaded = "false";
+        }
+
+        openSection(section, window.location.href, false);
+    });
+
+    window.addEventListener("resize", updateIndicator);
+    updateIndicator();
 })();
 </script>
-</body></html>"""
+</body></html>""" 
 
 
 def page(title, content, **context):
-    return render_template_string(PAGE, title=title, content=render_template_string(content, **context))
+    endpoint = request.endpoint
 
+    if endpoint in ("fixtures", "match_detail"):
+        active_section = "matches"
+    elif endpoint == "predictions":
+        active_section = "fantasy"
+    elif endpoint in ("leagues", "league_detail", "join_league"):
+        active_section = "league"
+    elif endpoint in ("settings", "profile", "clubs", "admin"):
+        active_section = "settings"
+    elif endpoint in ("home", "news_page"):
+        active_section = "home"
+    else:
+        active_section = "home"
 
+    return render_template_string(
+        PAGE,
+        title=title,
+        content=render_template_string(content, **context),
+        active_section=active_section
+    )
+    
 def get_standings():
     data, error = football_api(f"/competitions/{COMPETITION}/standings")
     table = []
@@ -510,7 +722,34 @@ def fixtures():
     <div class="slider" id="matchesSlider"><section class="slide"><div class="week">{% if previous_week %}<a href="{{ url_for('fixtures',gameweek=previous_week) }}">❮</a>{% else %}<span></span>{% endif %}<strong>GAMEWEEK {{ selected or '-' }}</strong>{% if next_week %}<a href="{{ url_for('fixtures',gameweek=next_week) }}">❯</a>{% else %}<span></span>{% endif %}</div>
     {% for m in week_matches %}<a class="match-row" href="{{ url_for('match_detail',match_id=m.id,gameweek=selected) }}"><span class="match-team">{{ m.homeTeam.name }}</span><span class="match-score">{% set s=m.score.fullTime or {} %}{% if m.status in ('IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT','FINISHED') and s.home is not none and s.away is not none %}{{ s.home }} - {{ s.away }}{% else %}VS{% endif %}<small class="small">{{ m.status }}</small></span><span class="match-team">{{ m.awayTeam.name }}</span></a>{% else %}<p class="small">No matches available for this gameweek.</p>{% endfor %}</section>
     <section class="slide"><div style="overflow-x:auto"><table style="min-width:430px"><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>{% for t in table %}<tr><td>{{ t.position }}</td><td>{{ t.team.shortName or t.team.name }}</td><td>{{ t.playedGames }}</td><td>{{ t.won }}</td><td>{{ t.draw }}</td><td>{{ t.lost }}</td><td>{{ t.goalDifference }}</td><td><strong>{{ t.points }}</strong></td></tr>{% else %}<tr><td colspan="8">Standings unavailable.</td></tr>{% endfor %}</table></div></section></div></div>
-    <script>(function(){const s=document.getElementById('matchesSlider'),tabs=document.querySelectorAll('.tab');if(!s)return;function active(i){tabs.forEach((t,n)=>t.classList.toggle('active',n===i));}tabs.forEach(t=>t.addEventListener('click',()=>{const i=Number(t.dataset.index);s.scrollTo({left:i*s.clientWidth,behavior:'smooth'});active(i);}));let timer;s.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>active(Math.round(s.scrollLeft/s.clientWidth)),80);});})();</script>"""
+    <script>
+    (function(){
+        const s = document.getElementById('matchesSlider');
+        const tabs = document.querySelectorAll('.matches-phone .tabs .tab');
+
+        if (!s) return;
+
+        function active(i) {
+            tabs.forEach((t, n) => t.classList.toggle('active', n === i));
+        }
+
+        tabs.forEach(t => {
+            t.addEventListener('click', () => {
+                const i = Number(t.dataset.index);
+                s.scrollTo({left: i * s.clientWidth, behavior: 'smooth'});
+                active(i);
+            });
+        });
+
+        let timer;
+        s.addEventListener('scroll', () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                active(Math.round(s.scrollLeft / s.clientWidth));
+            }, 80);
+        });
+    })();
+    </script>"""
     return page("Fixtures", content, error=error or standing_error, selected=selected, previous_week=previous_week, next_week=next_week, week_matches=week_matches, table=table)
 
 
