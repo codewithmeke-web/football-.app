@@ -301,44 +301,71 @@ updateIndicator();
             const newNav = doc.querySelector(".bottom-nav");
 
             if (!newContent || !newNav) throw new Error("Page content missing");
+            const currentNav = document.querySelector(".bottom-nav");
+const currentLinks = Array.from(currentNav.querySelectorAll("a"));
+const nextLinks = Array.from(newNav.querySelectorAll("a"));
 
-            const reduceMotion = window.matchMedia(
+const currentIndex = currentLinks.findIndex(
+    link => link.classList.contains("active")
+);
+
+const nextIndex = nextLinks.findIndex(
+    link => link.classList.contains("active")
+);
+
+const direction = nextIndex >= currentIndex ? 1 : -1;
+
+const reduceMotion = window.matchMedia(
     "(prefers-reduced-motion: reduce)"
 ).matches;
 
-if (!reduceMotion && content.animate) {
-    await content.animate(
+const shouldAnimate =
+    !reduceMotion &&
+    content.animate &&
+    currentIndex !== -1 &&
+    nextIndex !== -1 &&
+    currentIndex !== nextIndex;
+
+if (shouldAnimate) {
+    const exitAnimation = content.animate(
         [
-            { transform: "translateX(0)", opacity: 1 },
-            { transform: "translateX(-24px)", opacity: 0.75 }
-        ],
-        {
-            duration: 120,
-            easing: "ease-in",
-            fill: "forwards"
-        }
-    ).finished;
-}
-
-content.innerHTML = newContent.innerHTML;
-
-document.querySelector(".bottom-nav").innerHTML = newNav.innerHTML;
-document.title = doc.title;
-updateIndicator();
-
-if (!reduceMotion && content.animate) {
-    content.animate(
-        [
-            { transform: "translateX(28px)", opacity: 0.75 },
-            { transform: "translateX(0)", opacity: 1 }
+            { transform: "translateX(0)" },
+            { transform: `translateX(${-direction * 100}vw)` }
         ],
         {
             duration: 220,
+            easing: "ease-in",
+            fill: "forwards"
+        }
+    );
+
+    try {
+        await exitAnimation.finished;
+    } catch (error) {
+        // Ignore animation cancellation.
+    }
+
+    exitAnimation.cancel();
+}
+
+content.innerHTML = newContent.innerHTML;
+currentNav.innerHTML = newNav.innerHTML;
+document.title = doc.title;
+
+updateIndicator();
+
+if (shouldAnimate) {
+    content.animate(
+        [
+            { transform: `translateX(${direction * 100}vw)` },
+            { transform: "translateX(0)" }
+        ],
+        {
+            duration: 260,
             easing: "ease-out"
         }
     );
 }
-
             if (addHistory) {
                 history.pushState({}, "", response.url);
             }
@@ -372,8 +399,60 @@ if (!reduceMotion && content.animate) {
     });
 
     window.addEventListener("popstate", function () {
-        loadPage(window.location.href, false);
-    });
+    loadPage(window.location.href, false);
+});
+
+const contentArea = document.getElementById("app-content");
+
+let touchStartX = null;
+let touchStartY = null;
+
+contentArea.addEventListener("touchstart", function (event) {
+    if (event.target.closest(
+        ".slider, .match-slider, input, textarea, select, button, [contenteditable='true']"
+    )) {
+        touchStartX = null;
+        return;
+    }
+
+    touchStartX = event.touches[0].clientX;
+    touchStartY = event.touches[0].clientY;
+}, { passive: true });
+
+contentArea.addEventListener("touchend", function (event) {
+    if (touchStartX === null) return;
+
+    const endX = event.changedTouches[0].clientX;
+    const endY = event.changedTouches[0].clientY;
+
+    const differenceX = endX - touchStartX;
+    const differenceY = endY - touchStartY;
+
+    touchStartX = null;
+    touchStartY = null;
+
+    if (
+        Math.abs(differenceX) < 70 ||
+        Math.abs(differenceX) < Math.abs(differenceY) * 1.3
+    ) {
+        return;
+    }
+
+    const links = Array.from(
+        document.querySelectorAll(".bottom-nav a")
+    );
+
+    const currentIndex = links.findIndex(
+        link => link.classList.contains("active")
+    );
+
+    const nextIndex = currentIndex + (differenceX < 0 ? 1 : -1);
+
+    if (nextIndex < 0 || nextIndex >= links.length) return;
+
+    loadPage(links[nextIndex].href);
+}, { passive: true });
+
 })();
 </script>
 </body></html>"""
