@@ -223,7 +223,33 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 .score,td strong{color:#43df98}.small,.muted{font-size:12px;color:var(--muted)}.tag{display:inline-block;padding:5px 8px;border-radius:20px;background:#193d50;color:#bcebd4;font-size:11px}
 .flash{padding:12px;border-radius:9px;margin:12px 0;background:#23445a}.flash.success{background:#164c39}.flash.warning{background:#604a1e}.flash.error{background:#612d35}.auth{max-width:460px;margin:35px auto}
 .hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
-.bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,1fr);background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom))}.bottom-nav a{display:flex;flex-direction:column;align-items:center;gap:4px;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
+.bottom-nav{
+position:fixed;
+bottom:0;
+left:0;
+width:100%;
+z-index:9999;
+display:grid;
+grid-template-columns:repeat(5,minmax(0,1fr));
+background:#0c2031;
+border-top:1px solid var(--line);
+padding:9px 4% calc(16px + env(safe-area-inset-bottom));
+position:fixed;
+}
+.bottom-nav a{
+position:relative;
+}
+.nav-indicator{
+position:absolute;
+bottom:calc(5px + env(safe-area-inset-bottom));
+height:3px;
+width:36px;
+background:#fff;
+border-radius:5px;
+left:0;
+transition:left .25s ease;
+pointer-events:none;
+} .bottom-nav a{display:flex;flex-direction:column;align-items:center;gap:4px;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
 .matches-phone{max-width:500px;margin:auto}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;min-width:100%;scroll-snap-align:start}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages,.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.percentages div{background:#203e53;padding:8px 2px;text-align:center;border-radius:7px;font-weight:bold}.percentages small{display:block;color:var(--muted);font-size:9px}.radio-grid label{text-align:center}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:190px;padding:18px}.wrap{width:94%}}@media(max-width:380px){.fantasy-tabs button{font-size:10px}.fantasy-grid{grid-template-columns:1fr 48px 1fr}}
 </style></head><body>
@@ -232,10 +258,27 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 <a href="{{ url_for('fixtures') }}" class="{% if request.endpoint in ('fixtures','match_detail') %}active{% endif %}"><span class="nav-icon">⚽</span>Matches</a>
 <a href="{{ url_for('predictions') }}" class="{% if request.endpoint=='predictions' %}active{% endif %}"><span class="nav-icon">🏆</span>Fantasy</a>
 <a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
-<a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings','profile') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a></nav>
+<a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings','profile') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a>
+<span class="nav-indicator" id="nav-indicator"></span>
+</nav> 
 <div class="wrap" id="app-content">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
 <script>
 (function () {
+function updateIndicator() {
+    const nav = document.querySelector(".bottom-nav");
+    const indicator = document.getElementById("nav-indicator");
+    const active = nav?.querySelector("a.active");
+
+    if (!nav || !indicator || !active) return;
+
+    indicator.style.left =
+        (active.offsetLeft + active.offsetWidth / 2 -
+        indicator.offsetWidth / 2) + "px";
+}
+
+window.addEventListener("resize", updateIndicator);
+updateIndicator();
+
     async function loadPage(url, addHistory = true) {
         const content = document.getElementById("app-content");
 
@@ -258,6 +301,7 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 
             document.querySelector(".bottom-nav").innerHTML = newNav.innerHTML;
             document.title = doc.title;
+            updateIndicator():
 
             if (addHistory) {
                 history.pushState({}, "", response.url);
