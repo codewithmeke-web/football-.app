@@ -302,11 +302,42 @@ updateIndicator();
 
             if (!newContent || !newNav) throw new Error("Page content missing");
 
-            content.innerHTML = newContent.innerHTML;
+            const reduceMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+).matches;
 
-            document.querySelector(".bottom-nav").innerHTML = newNav.innerHTML;
-            document.title = doc.title;
-            updateIndicator();
+if (!reduceMotion && content.animate) {
+    await content.animate(
+        [
+            { transform: "translateX(0)", opacity: 1 },
+            { transform: "translateX(-24px)", opacity: 0.75 }
+        ],
+        {
+            duration: 120,
+            easing: "ease-in",
+            fill: "forwards"
+        }
+    ).finished;
+}
+
+content.innerHTML = newContent.innerHTML;
+
+document.querySelector(".bottom-nav").innerHTML = newNav.innerHTML;
+document.title = doc.title;
+updateIndicator();
+
+if (!reduceMotion && content.animate) {
+    content.animate(
+        [
+            { transform: "translateX(28px)", opacity: 0.75 },
+            { transform: "translateX(0)", opacity: 1 }
+        ],
+        {
+            duration: 220,
+            easing: "ease-out"
+        }
+    );
+}
 
             if (addHistory) {
                 history.pushState({}, "", response.url);
