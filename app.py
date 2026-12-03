@@ -216,464 +216,31 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 :root{--bg:#071522;--panel:#10283a;--line:#203e53;--green:#20b978;--muted:#a9bdcb}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:88px}
 .wrap{width:min(1150px,94%);margin:22px auto}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;margin:16px 0}
-.main-slider{
-    display:flex;
-    width:100%;
-    overflow-x:auto;
-    overflow-y:hidden;
-    scroll-snap-type:x mandatory;
-    scrollbar-width:none;
-    -webkit-overflow-scrolling:touch;
-    scroll-behavior:smooth;
-}
-
-.main-slider::-webkit-scrollbar{
-    display:none;
-}
-
-.main-slide{
-    flex:0 0 100%;
-    width:100%;
-    min-width:100%;
-    scroll-snap-align:start;
-    overflow-x:hidden;
-}
 h2{font-size:20px;margin:0 0 14px}h3{margin:8px 0}a{color:#65dca5}input,select,textarea{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #35536a;border-radius:9px;background:#071a29;color:white}
 textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display:inline-block;border:0;border-radius:9px;padding:11px 15px;background:var(--green);color:#041b13;font-weight:800;text-decoration:none;cursor:pointer}
 .secondary{background:#29465b;color:#fff}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px 7px;border-bottom:1px solid #294457;white-space:nowrap}th{color:#9fb5c5;font-size:11px;text-transform:uppercase}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.result,.fixture{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #294457}
 .score,td strong{color:#43df98}.small,.muted{font-size:12px;color:var(--muted)}.tag{display:inline-block;padding:5px 8px;border-radius:20px;background:#193d50;color:#bcebd4;font-size:11px}
 .flash{padding:12px;border-radius:9px;margin:12px 0;background:#23445a}.flash.success{background:#164c39}.flash.warning{background:#604a1e}.flash.error{background:#612d35}.auth{max-width:460px;margin:35px auto}
-.hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
-.bottom-nav{
-position:fixed;
-bottom:0;
-left:0;
-width:100%;
-z-index:9999;
-display:grid;
-grid-template-columns:repeat(5,minmax(0,1fr));
-background:#0c2031;
-border-top:1px solid var(--line);
-padding:9px 4% calc(16px + env(safe-area-inset-bottom));
-position:fixed;
-}
-.bottom-nav a{
-position:relative;
-}
-.nav-indicator{
-position:absolute;
-bottom:calc(5px + env(safe-area-inset-bottom));
-height:3px;
-width:36px;
-background:#fff;
-border-radius:5px;
-left:0;
-transition:left .25s ease;
-pointer-events:none;
-} .bottom-nav a{display:flex;flex-direction:column;align-items:center;gap:4px;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
+.hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.home-upcoming-scroll{max-height:390px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}.password-meter{height:7px;background:#29465b;border-radius:8px;overflow:hidden;margin:5px 0 8px}.password-meter span{display:block;height:100%;width:0;background:#d45c63;transition:width .2s,background .2s}.password-hint{font-size:12px;color:var(--muted);margin:4px 0 12px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
+.bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,1fr);background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom))}.bottom-nav a{display:flex;flex-direction:column;align-items:center;gap:4px;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
 .matches-phone{max-width:500px;margin:auto}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;min-width:100%;scroll-snap-align:start}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages,.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.percentages div{background:#203e53;padding:8px 2px;text-align:center;border-radius:7px;font-weight:bold}.percentages small{display:block;color:var(--muted);font-size:9px}.radio-grid label{text-align:center}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:190px;padding:18px}.wrap{width:94%}}@media(max-width:380px){.fantasy-tabs button{font-size:10px}.fantasy-grid{grid-template-columns:1fr 48px 1fr}}
 </style></head><body>
 <nav class="bottom-nav">
-<a href="{{ url_for('home') }}" data-section="home" class="{% if request.endpoint in ('home','news_page') %}active{% endif %}"><span class="nav-icon">⌂</span>Home</a>
-<a href="{{ url_for('fixtures') }}" data-section="matches" class="{% if request.endpoint in ('fixtures','match_detail') %}active{% endif %}"><span class="nav-icon">⚽</span>Matches</a>
-<a href="{{ url_for('predictions') }}" data-section="fantasy" class="{% if request.endpoint=='predictions' %}active{% endif %}"><span class="nav-icon">🏆</span>Fantasy</a>
-<a href="{{ url_for('leagues') }}" data-section="league" class="{% if request.endpoint in ('leagues','league_detail','join_league') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
-<a href="{{ url_for('settings') }}" data-section="settings" class="{% if request.endpoint in ('settings','profile','clubs','admin') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a>
-<span class="nav-indicator" id="nav-indicator"></span>
-</nav> 
-<div class="main-slider" id="app-content">
-
-    <section class="main-slide" data-section="home" data-url="{{ url_for('home') }}">
-        <div class="wrap main-slide-content">
-            {% if active_section == 'home' %}
-                {% with messages=get_flashed_messages(with_categories=true) %}
-                    {% for category,message in messages %}
-                        <div class="flash {{ category }}">{{ message }}</div>
-                    {% endfor %}
-                {% endwith %}
-                {{ content|safe }}
-            {% endif %}
-        </div>
-    </section>
-
-    <section class="main-slide" data-section="matches" data-url="{{ url_for('fixtures') }}">
-        <div class="wrap main-slide-content">
-            {% if active_section == 'matches' %}
-                {% with messages=get_flashed_messages(with_categories=true) %}
-                    {% for category,message in messages %}
-                        <div class="flash {{ category }}">{{ message }}</div>
-                    {% endfor %}
-                {% endwith %}
-                {{ content|safe }}
-            {% endif %}
-        </div>
-    </section>
-
-    <section class="main-slide" data-section="fantasy" data-url="{{ url_for('predictions') }}">
-        <div class="wrap main-slide-content">
-            {% if active_section == 'fantasy' %}
-                {% with messages=get_flashed_messages(with_categories=true) %}
-                    {% for category,message in messages %}
-                        <div class="flash {{ category }}">{{ message }}</div>
-                    {% endfor %}
-                {% endwith %}
-                {{ content|safe }}
-            {% endif %}
-        </div>
-    </section>
-
-    <section class="main-slide" data-section="league" data-url="{{ url_for('leagues') }}">
-        <div class="wrap main-slide-content">
-            {% if active_section == 'league' %}
-                {% with messages=get_flashed_messages(with_categories=true) %}
-                    {% for category,message in messages %}
-                        <div class="flash {{ category }}">{{ message }}</div>
-                    {% endfor %}
-                {% endwith %}
-                {{ content|safe }}
-            {% endif %}
-        </div>
-    </section>
-
-    <section class="main-slide" data-section="settings" data-url="{{ url_for('settings') }}">
-        <div class="wrap main-slide-content">
-            {% if active_section == 'settings' %}
-                {% with messages=get_flashed_messages(with_categories=true) %}
-                    {% for category,message in messages %}
-                        <div class="flash {{ category }}">{{ message }}</div>
-                    {% endfor %}
-                {% endwith %}
-                {{ content|safe }}
-            {% endif %}
-        </div>
-    </section>
- 
-</div> 
-<script>
-(function () {
-    const nav = document.querySelector(".bottom-nav");
-    const slider = document.getElementById("app-content");
-
-    if (!nav || !slider) return;
-
-    const links = Array.from(nav.querySelectorAll("a[data-section]"));
-    const slides = Array.from(slider.querySelectorAll(".main-slide"));
-    const indicator = document.getElementById("nav-indicator");
-
-    function getSlide(section) {
-        return slides.find(slide => slide.dataset.section === section);
-    }
-
-    function updateIndicator() {
-        const active = nav.querySelector("a.active");
-        if (!indicator || !active) return;
-
-        const navRect = nav.getBoundingClientRect();
-        const activeRect = active.getBoundingClientRect();
-
-        indicator.style.left =
-            activeRect.left + activeRect.width / 2 -
-            navRect.left - indicator.offsetWidth / 2 + "px";
-    }
-
-    function setActive(section) {
-        links.forEach(link => {
-            link.classList.toggle(
-                "active",
-                link.dataset.section === section
-            );
-        });
-
-        updateIndicator();
-    }
-
-    function sectionFromPath(path) {
-        if (path === "/" || path === "/news") return "home";
-        if (path === "/fixtures" || path.startsWith("/match/")) return "matches";
-        if (path === "/predictions") return "fantasy";
-
-        if (path === "/leagues" || path.startsWith("/league/")) {
-            return "league";
-        }
-
-        if (
-            path === "/settings" ||
-            path === "/profile" ||
-            path === "/clubs" ||
-            path === "/admin"
-        ) {
-            return "settings";
-        }
-
-        return null;
-    }
-
-    function runScripts(container) {
-        container.querySelectorAll("script").forEach(oldScript => {
-            const newScript = document.createElement("script");
-
-            Array.from(oldScript.attributes).forEach(attribute => {
-                newScript.setAttribute(attribute.name, attribute.value);
-            });
-
-            newScript.textContent = oldScript.textContent;
-            oldScript.replaceWith(newScript);
-        });
-    }
-
-    async function loadSection(section, url) {
-    const slide = getSlide(section);
-    if (!slide) return false;
-
-    const content = slide.querySelector(".main-slide-content");
-    if (!content) return false;
-
-    if (slide._loadingPromise) {
-        if (slide._loadingUrl === url) {
-            return slide._loadingPromise;
-        }
-
-        await slide._loadingPromise;
-        return loadSection(section, url);
-    }
-
-    slide._loadingUrl = url;
-
-    slide._loadingPromise = (async () => {
-        try {
-            const response = await fetch(url, {
-                headers: {
-                    "X-Requested-With": "XMLHttpRequest"
-                }
-            });
-
-            if (!response.ok) throw new Error("Page loading failed");
-
-            const html = await response.text();
-            const doc = new DOMParser().parseFromString(html, "text/html");
-
-            const newSlide = doc.querySelector(
-                '.main-slide[data-section="' + section + '"]'
-            );
-
-            if (!newSlide) throw new Error("Section content missing");
-
-            const newContent = newSlide.querySelector(".main-slide-content");
-            if (!newContent) throw new Error("Page content missing");
-
-            content.innerHTML = newContent.innerHTML;
-            slide.dataset.loaded = "true";
-            slide.dataset.url = url;
-
-            document.title = doc.title;
-            runScripts(content);
-
-            return true;
-        } catch (error) {
-            window.location.href = url;
-            return false;
-        } finally {
-            slide._loadingPromise = null;
-            slide._loadingUrl = null;
-        }
-    })();
-
-    return slide._loadingPromise;
-}
-
-    let navigationId = 0;
-
-async function openSection(section, url, addHistory = true) {
-    const requestId = ++navigationId;
-    const slide = getSlide(section);
-
-    if (!slide) return;
-
-    if (slide.dataset.loaded !== "true") {
-        const loaded = await loadSection(section, url);
-        if (!loaded) return;
-    }
-
-    if (requestId !== navigationId) return;
-
-    slide.dataset.url = url;
-    setActive(section);
-
-    slider.scrollTo({
-        left: slides.indexOf(slide) * slider.clientWidth,
-        behavior: "smooth"
-    });
-
-    if (addHistory) {
-        history.pushState({ section: section }, "", url);
-    }
-}
-
-    const initialLink = nav.querySelector("a.active");
-    const initialSection = initialLink?.dataset.section || "home";
-    const initialSlide = getSlide(initialSection);
-
-    if (initialSlide) {
-        initialSlide.dataset.loaded = "true";
-        initialSlide.dataset.url = window.location.href;
-
-        slider.scrollLeft = slides.indexOf(initialSlide) * slider.clientWidth;
-    }
-
-    links.forEach(link => {
-        link.addEventListener("click", event => {
-            if (
-                event.ctrlKey || event.metaKey ||
-                event.shiftKey || event.altKey
-            ) return;
-
-            event.preventDefault();
-
-            const slide = getSlide(link.dataset.section);
-
-            if (slide && slide.dataset.url !== link.href) {
-                slide.dataset.loaded = "false";
-            }
-            openSection(link.dataset.section, link.href);
-        });
-    });
-
-    slider.addEventListener("click", event => {
-        const link = event.target.closest("a");
-
-        if (!link || !slider.contains(link)) return;
-
-        if (
-            event.ctrlKey || event.metaKey ||
-            event.shiftKey || event.altKey ||
-            link.target === "_blank"
-        ) return;
-
-        const url = new URL(link.href, window.location.href);
-
-        if (url.origin !== window.location.origin) return;
-
-        if (
-            url.pathname === window.location.pathname &&
-            url.search === window.location.search &&
-            url.hash
-        ) return;
-
-        const section = sectionFromPath(url.pathname);
-        if (!section) return;
-
-        event.preventDefault();
-        event.stopPropagation();
-
-        const slide = getSlide(section);
-
-        if (slide) {
-            slide.dataset.loaded = "false";
-        }
-
-        openSection(section, url.href);
-    });
-
-    slider.addEventListener("scroll", () => {
-        const index = Math.round(slider.scrollLeft / slider.clientWidth);
-        const slide = slides[index];
-
-        if (!slide) return;
-
-        const section = slide.dataset.section;
-        setActive(section);
-
-        if (
-            slide.dataset.loaded !== "true" &&
-            slide.dataset.loading !== "true" &&
-            !slide._loadingPromise
-        ) {
-            const link = links.find(
-                item => item.dataset.section === section
-            );
-
-            if (link) {
-                slide.dataset.loading = "true";
-
-                loadSection(section, link.href).finally(() => {
-                    delete slide.dataset.loading;
-                });
-            }
-        }
-     }, { passive: true });
-
-    slider.addEventListener("scrollend", () => {
-        const index = Math.round(slider.scrollLeft / slider.clientWidth);
-        const slide = slides[index];
-
-        if (!slide) return;
-
-        const section = slide.dataset.section;
-        const link = links.find(item => item.dataset.section === section);
-
-        if (!link) return;
-
-        const targetUrl = slide.dataset.url || link.href;
-
-        if (
-            window.location.pathname + window.location.search + window.location.hash !==
-            new URL(targetUrl, window.location.href).pathname +
-            new URL(targetUrl, window.location.href).search +
-            new URL(targetUrl, window.location.href).hash
-        ) {
-            history.pushState({ section: section }, "", targetUrl);
-        }
-    });
-
-    window.addEventListener("popstate", () => {
-        const section = sectionFromPath(window.location.pathname);
-
-        if (!section) {
-            window.location.reload();
-            return;
-        }
-
-        const slide = getSlide(section);
-
-        if (slide) {
-            slide.dataset.loaded = "false";
-        }
-
-        openSection(section, window.location.href, false);
-    });
-
-    window.addEventListener("resize", updateIndicator);
-    updateIndicator();
-})();
-</script>
-</body></html>""" 
+<a href="{{ url_for('home') }}" class="{% if request.endpoint=='home' %}active{% endif %}"><span class="nav-icon">⌂</span>Home</a>
+<a href="{{ url_for('fixtures') }}" class="{% if request.endpoint in ('fixtures','match_detail') %}active{% endif %}"><span class="nav-icon">⚽</span>Matches</a>
+<a href="{{ url_for('predictions') }}" class="{% if request.endpoint=='predictions' %}active{% endif %}"><span class="nav-icon">🏆</span>Fantasy</a>
+<a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
+<a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings','profile') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a></nav>
+<div class="wrap">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
+</body></html>"""
 
 
 def page(title, content, **context):
-    endpoint = request.endpoint
+    return render_template_string(PAGE, title=title, content=render_template_string(content, **context))
 
-    if endpoint in ("fixtures", "match_detail"):
-        active_section = "matches"
-    elif endpoint == "predictions":
-        active_section = "fantasy"
-    elif endpoint in ("leagues", "league_detail", "join_league"):
-        active_section = "league"
-    elif endpoint in ("settings", "profile", "clubs", "admin"):
-        active_section = "settings"
-    elif endpoint in ("home", "news_page"):
-        active_section = "home"
-    else:
-        active_section = "home"
 
-    return render_template_string(
-        PAGE,
-        title=title,
-        content=render_template_string(content, **context),
-        active_section=active_section
-    )
-    
 def get_standings():
     data, error = football_api(f"/competitions/{COMPETITION}/standings")
     table = []
@@ -686,21 +253,16 @@ def get_standings():
 
 @app.route("/")
 def home():
-    table, standing_error = get_standings()
     matches, match_error = get_fixtures()
-    recent = sorted([m for m in matches if m.get("status") == "FINISHED"], key=lambda m:m.get("utcDate", ""), reverse=True)[:6]
-    upcoming = sorted([m for m in matches if m.get("status") not in ("FINISHED","CANCELLED","POSTPONED")], key=lambda m:m.get("utcDate", ""))[:6]
-    with get_db() as db:
-        manual = db.execute("SELECT * FROM matches ORDER BY id DESC LIMIT 6").fetchall()
-        news = db.execute("SELECT * FROM news ORDER BY id DESC LIMIT 3").fetchall()
-    content = """<section class="hero"><div><h1>THE BEAUTIFUL GAME.</h1><p>Premier League fixtures, results, standings, fantasy predictions and club updates.</p></div></section>
-    {% if match_error %}<div class="flash warning">{{ match_error }}</div>{% endif %}{% if standing_error %}<p class="small">{{ standing_error }}</p>{% endif %}
-    <div class="grid"><section class="panel"><h2>🏆 Premier League table</h2><div style="overflow-x:auto"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>{% for t in table %}<tr><td>{{ t.position }}</td><td>{{ t.team.name }}</td><td>{{ t.playedGames }}</td><td>{{ t.won }}</td><td>{{ t.draw }}</td><td>{{ t.lost }}</td><td>{{ t.goalDifference }}</td><td><strong>{{ t.points }}</strong></td></tr>{% else %}<tr><td colspan="8">Standings unavailable.</td></tr>{% endfor %}</table></div></section>
-    <section class="panel"><h2>📅 Upcoming matches</h2>{% for m in upcoming %}<div class="result"><span>{{ m.homeTeam.shortName or m.homeTeam.name }}</span><span class="tag">{{ m.utcDate[:10] }} · {{ m.status }}</span><span>{{ m.awayTeam.shortName or m.awayTeam.name }}</span></div>{% else %}<p class="small">No upcoming matches returned.</p>{% endfor %}<p><a class="btn" href="{{ url_for('fixtures') }}">All fixtures</a></p></section></div>
-    <section class="panel"><h2>🔥 Latest results</h2>{% for m in recent %}<div class="result"><span>{{ m.homeTeam.name }}</span><b class="score">{{ (m.score.fullTime or {}).get('home','-') }} - {{ (m.score.fullTime or {}).get('away','-') }}</b><span>{{ m.awayTeam.name }}</span></div>{% else %}<p class="small">No completed matches in the current feed.</p>{% endfor %}</section>
-    <section class="panel"><h2>📰 Latest Football Hub news</h2>{% for n in news %}<h3>{{ n.title }}</h3><p class="news">{{ n.body }}</p>{% else %}<p class="small">News updates will appear here when published.</p>{% endfor %}<a href="{{ url_for('news_page') }}">Read all news →</a></section>
-    {% if manual %}<section class="panel"><h2>Admin-entered results</h2>{% for m in manual %}<div class="result"><span>{{ m.home_team }}</span><b class="score">{{ m.home_score }} - {{ m.away_score }}</b><span>{{ m.away_team }}</span></div>{% endfor %}</section>{% endif %}"""
-    return page("Home", content, table=table, upcoming=upcoming, recent=recent, match_error=match_error, standing_error=standing_error, news=news, manual=manual)
+    upcoming = sorted(
+        [m for m in matches if m.get("status") not in ("FINISHED", "CANCELLED", "POSTPONED", "AWARDED")],
+        key=lambda m: m.get("utcDate", "")
+    )[:5]
+    content = """<section class="hero"><div><h1>FOOTBALL HUB</h1><p>YOUR GAME. YOUR COMMUNITY.</p></div></section>
+    <section class="panel"><h2>Upcoming Matches</h2><div class="home-upcoming-scroll">
+    {% for m in upcoming %}<a class="match-row" href="{{ url_for('match_detail',match_id=m.id,gameweek=m.matchday) }}"><span class="match-team">{{ m.homeTeam.shortName or m.homeTeam.name }}</span><span class="match-score">VS<small class="small">{{ m.utcDate[:16].replace('T',' ') }} UTC</small></span><span class="match-team">{{ m.awayTeam.shortName or m.awayTeam.name }}</span></a>{% else %}<p class="small">No upcoming matches are currently available.</p>{% endfor %}</div>
+    {% if match_error %}<p class="small">{{ match_error }}</p>{% endif %}</section>"""
+    return page("Home", content, upcoming=upcoming, match_error=match_error)
 
 
 @app.route("/fixtures")
@@ -722,34 +284,7 @@ def fixtures():
     <div class="slider" id="matchesSlider"><section class="slide"><div class="week">{% if previous_week %}<a href="{{ url_for('fixtures',gameweek=previous_week) }}">❮</a>{% else %}<span></span>{% endif %}<strong>GAMEWEEK {{ selected or '-' }}</strong>{% if next_week %}<a href="{{ url_for('fixtures',gameweek=next_week) }}">❯</a>{% else %}<span></span>{% endif %}</div>
     {% for m in week_matches %}<a class="match-row" href="{{ url_for('match_detail',match_id=m.id,gameweek=selected) }}"><span class="match-team">{{ m.homeTeam.name }}</span><span class="match-score">{% set s=m.score.fullTime or {} %}{% if m.status in ('IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT','FINISHED') and s.home is not none and s.away is not none %}{{ s.home }} - {{ s.away }}{% else %}VS{% endif %}<small class="small">{{ m.status }}</small></span><span class="match-team">{{ m.awayTeam.name }}</span></a>{% else %}<p class="small">No matches available for this gameweek.</p>{% endfor %}</section>
     <section class="slide"><div style="overflow-x:auto"><table style="min-width:430px"><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>{% for t in table %}<tr><td>{{ t.position }}</td><td>{{ t.team.shortName or t.team.name }}</td><td>{{ t.playedGames }}</td><td>{{ t.won }}</td><td>{{ t.draw }}</td><td>{{ t.lost }}</td><td>{{ t.goalDifference }}</td><td><strong>{{ t.points }}</strong></td></tr>{% else %}<tr><td colspan="8">Standings unavailable.</td></tr>{% endfor %}</table></div></section></div></div>
-    <script>
-    (function(){
-        const s = document.getElementById('matchesSlider');
-        const tabs = document.querySelectorAll('.matches-phone .tabs .tab');
-
-        if (!s) return;
-
-        function active(i) {
-            tabs.forEach((t, n) => t.classList.toggle('active', n === i));
-        }
-
-        tabs.forEach(t => {
-            t.addEventListener('click', () => {
-                const i = Number(t.dataset.index);
-                s.scrollTo({left: i * s.clientWidth, behavior: 'smooth'});
-                active(i);
-            });
-        });
-
-        let timer;
-        s.addEventListener('scroll', () => {
-            clearTimeout(timer);
-            timer = setTimeout(() => {
-                active(Math.round(s.scrollLeft / s.clientWidth));
-            }, 80);
-        });
-    })();
-    </script>"""
+    <script>(function(){const s=document.getElementById('matchesSlider'),tabs=document.querySelectorAll('.tab');if(!s)return;function active(i){tabs.forEach((t,n)=>t.classList.toggle('active',n===i));}tabs.forEach(t=>t.addEventListener('click',()=>{const i=Number(t.dataset.index);s.scrollTo({left:i*s.clientWidth,behavior:'smooth'});active(i);}));let timer;s.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>active(Math.round(s.scrollLeft/s.clientWidth)),80);});})();</script>"""
     return page("Fixtures", content, error=error or standing_error, selected=selected, previous_week=previous_week, next_week=next_week, week_matches=week_matches, table=table)
 
 
@@ -906,7 +441,7 @@ def leagues():
             FROM leagues l WHERE l.visibility='public' AND NOT EXISTS
             (SELECT 1 FROM league_members x WHERE x.league_id=l.id AND x.user_id=%s)
             ORDER BY l.created_at DESC""",(session["user_id"],)).fetchall()
-    content="""<section class="panel"><h2>🏆 Create a League</h2><form method="post"><label>League name</label><input name="name" minlength="3" maxlength="40" required><label>League type</label><select name="visibility"><option value="public">Public league</option><option value="private">Private league</option></select><button>+ Create League</button></form></section><section class="panel"><h2>My Leagues</h2>{% for l in mine %}<div class="result"><span><b>{{ l.name }}</b><br><small class="small">{{ l.visibility|title }} · {{ l.member_count }} members</small></span><a class="btn" href="{{ url_for('league_detail',league_id=l.id) }}">Open</a></div>{% else %}<p class="small">You have not joined any leagues yet.</p>{% endfor %}</section><section class="panel"><h2>🌍 Discover Public Leagues</h2>{% for l in public %}<div class="result"><span><b>{{ l.name }}</b><br><small class="small">{{ l.member_count }} members</small></span><form method="post" action="{{ url_for('join_league',invite_code=l.invite_code) }}"><button>Join</button></form></div>{% else %}<p class="small">No public leagues available.</p>{% endfor %}</section>"""
+    content="""<section class="panel"><h2>🏆 Create a League</h2><form method="post"><label>League name</label><input name="name" minlength="3" maxlength="40" required><label>League type</label><select name="visibility"><option value="public">Public league</option><option value="private">Private league</option></select><button>+ Create League</button></form></section><section class="panel"><h2>My Leagues</h2>{% for l in mine %}<div class="result"><span><b>{{ l.name }}</b><br><small class="small">{{ l.visibility|title }} · {{ l.member_count }} members</small></span><a class="btn" href="{{ url_for('league_detail',league_id=l.id) }}">Open</a></div>{% else %}<p class="small">You have not joined any leagues yet.</p>{% endfor %}</section><section class="panel"><h2>🌍 Discover Public Leagues</h2>{% for l in public %}<div class="result"><span><b>{{ l.name }}</b><br><small class="small">{{ l.member_count }} members</small></span><form method="post" action="{{ url_for('join_league',invite_code=l.invite_code) }}"><button>Join</button></form></div>{% else %}<p class="small">No public leagues available.</p>{% endfor %}</section><section class="panel"><h2>🏆 FF Hub</h2><p class="small">Your Football Hub community rankings and prediction points.</p><a class="btn" href="{{ url_for('predictions') }}">Open FF Hub</a></section>"""
     return page("Leagues",content,mine=mine,public=public)
 
 
@@ -932,6 +467,7 @@ def join_league(invite_code):
 @login_required
 def league_detail(league_id):
     page_number=max(1,request.args.get("page",1,type=int)); offset=(page_number-1)*100
+    show_all = request.args.get("members") == "all"
     tab=request.args.get("tab","leaderboard"); tab=tab if tab in ("leaderboard","my-predictions") else "leaderboard"
     with get_db() as db:
         league=db.execute("SELECT l.*,u.username AS owner_name FROM leagues l JOIN users u ON u.id=l.owner_id WHERE l.id=%s",(league_id,)).fetchone()
@@ -947,9 +483,15 @@ def league_detail(league_id):
             LEFT JOIN predictions p ON p.user_id=lm.user_id WHERE lm.league_id=%s
             GROUP BY u.id,u.username ORDER BY points DESC,predictions DESC,u.username LIMIT 100 OFFSET %s""",(league_id,offset)).fetchall()
         my_predictions=db.execute("SELECT * FROM predictions WHERE user_id=%s ORDER BY kickoff DESC",(session["user_id"],)).fetchall()
+        members=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
+            COUNT(p.id) FILTER(WHERE p.points IS NOT NULL) AS predictions
+            FROM league_members lm JOIN users u ON u.id=lm.user_id
+            LEFT JOIN predictions p ON p.user_id=lm.user_id
+            WHERE lm.league_id=%s GROUP BY u.id,u.username
+            ORDER BY points DESC,predictions DESC,u.username LIMIT 99""",(league_id,)).fetchall()
     invite_link=url_for("join_league",invite_code=league["invite_code"],_external=True)
-    content="""<section class="panel"><h2>🏆 {{ league.name }}</h2><p class="small">{{ league.visibility|title }} league · {{ total }} members · Created by {{ league.owner_name }}</p><label>Invitation link</label><input value="{{ invite_link }}" readonly onclick="this.select()"><p class="small">Share this link. Recipients can log in or register before joining.</p></section><section class="panel"><p><a class="btn" href="{{ url_for('league_detail',league_id=league.id,tab='leaderboard') }}">Leaderboard</a> <a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,tab='my-predictions') }}">My Predictions</a></p>{% if tab=='leaderboard' %}<h2>League Leaderboard</h2><div style="overflow-x:auto"><table><tr><th>#</th><th>Player</th><th>Completed</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>{{ offset+loop.index }}</td><td>{{ p.username }}</td><td>{{ p.predictions }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="4">No members found.</td></tr>{% endfor %}</table></div><p>{% if page_number>1 %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,page=page_number-1) }}">Previous</a>{% endif %} <span class="small">Page {{ page_number }}</span> {% if offset+100<total %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,page=page_number+1) }}">Next</a>{% endif %}</p>{% else %}<h2>My Predictions</h2>{% for p in my_predictions %}<div class="result"><span>{{ p.home_team }} v {{ p.away_team }}</span><span class="tag">{{ p.pick }} · {{ p.points if p.points is not none else 'Pending' }}</span></div>{% else %}<p class="small">You have not made any predictions yet.</p>{% endfor %}{% endif %}</section>"""
-    return page("League",content,league=league,total=total,leaderboard=leaderboard,my_predictions=my_predictions,invite_link=invite_link,tab=tab,page_number=page_number,offset=offset)
+    content="""<section class="panel"><h2>🏆 {{ league.name }}</h2><p class="small">{{ league.visibility|title }} league · {{ total }} members · Created by {{ league.owner_name }}</p><label>Invitation link</label><input value="{{ invite_link }}" readonly onclick="this.select()"><p class="small">Share this link. Recipients can log in or register before joining.</p></section><section class="panel"><h2>FF Hub — League Members</h2><p class="small">Showing {{ members|length if show_all else [members|length,5]|min }} of up to 99 members</p>{% for p in (members if show_all else members[:5]) %}<div class="result"><span><b>#{{ loop.index if show_all else loop.index }} {{ p.username }}</b><br><small class="small">{{ p.predictions }} completed predictions</small></span><b class="score">{{ p.points }} pts</b></div>{% else %}<p class="small">No members yet.</p>{% endfor %}{% if members|length>5 %}{% if show_all %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id) }}">Show top 5</a>{% else %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,members='all') }}">See All Members</a>{% endif %}{% endif %}</section><section class="panel"><p><a class="btn" href="{{ url_for('league_detail',league_id=league.id,tab='leaderboard') }}">Leaderboard</a> <a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,tab='my-predictions') }}">My Predictions</a></p>{% if tab=='leaderboard' %}<h2>League Leaderboard</h2><div style="overflow-x:auto"><table><tr><th>#</th><th>Player</th><th>Completed</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>{{ offset+loop.index }}</td><td>{{ p.username }}</td><td>{{ p.predictions }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="4">No members found.</td></tr>{% endfor %}</table></div><p>{% if page_number>1 %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,page=page_number-1) }}">Previous</a>{% endif %} <span class="small">Page {{ page_number }}</span> {% if offset+100<total %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,page=page_number+1) }}">Next</a>{% endif %}</p>{% else %}<h2>My Predictions</h2>{% for p in my_predictions %}<div class="result"><span>{{ p.home_team }} v {{ p.away_team }}</span><span class="tag">{{ p.pick }} · {{ p.points if p.points is not none else 'Pending' }}</span></div>{% else %}<p class="small">You have not made any predictions yet.</p>{% endfor %}{% endif %}</section>"""
+    return page("League",content,league=league,total=total,leaderboard=leaderboard,my_predictions=my_predictions,members=members,show_all=show_all,invite_link=invite_link,tab=tab,page_number=page_number,offset=offset)
 
 
 @app.route("/news")
@@ -1004,23 +546,41 @@ def delete_news(news_id):
 
 @app.route("/register",methods=["GET","POST"])
 def register():
-    if request.method=="POST":
-        username=request.form.get("username","").strip(); email=request.form.get("email","").strip().lower()
-        password=request.form.get("password",""); confirm=request.form.get("confirm_password","")
-        valid_password=len(password)>=8 and bool(re.search(r"[A-Za-z]",password)) and bool(re.search(r"[0-9]",password))
-        if len(username)<3 or len(username)>30 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email):
-            flash("Enter a username of 3–30 characters and a valid email address.","error")
+    if session.get("user_id"):
+        return redirect(url_for("home"))
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        valid_password = (len(password) >= 8 and bool(re.search(r"[A-Za-z]", password))
+                          and bool(re.search(r"[0-9]", password)))
+        if len(username) < 3 or len(username) > 30 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            flash("Enter a username of 3–30 characters and a valid email address.", "error")
         elif not valid_password:
-            flash("Password must be at least 8 characters and contain both letters and numbers.","error")
-        elif password!=confirm:
-            flash("The passwords do not match.","error")
+            flash("Password must be at least 8 characters and contain both letters and numbers.", "error")
         else:
             try:
-                with get_db() as db: db.execute("INSERT INTO users(username,email,password_hash,role) VALUES(%s,%s,%s,'viewer')",(username,email,generate_password_hash(password)))
-                flash("Account created. You can now log in.","success"); return redirect(url_for("login"))
-            except psycopg2.IntegrityError: flash("That username or email is already registered.","error")
-    content="""<section class="panel auth"><h2>Create your account</h2><form method="post"><label>Username</label><input name="username" required minlength="3" maxlength="30"><label>Email address</label><input type="email" name="email" required><label>Password (8+ characters, letters and numbers)</label><input type="password" name="password" required minlength="8"><label>Confirm password</label><input type="password" name="confirm_password" required minlength="8"><button>Sign up</button></form><p class="small">Already registered? <a href="{{ url_for('login') }}">Log in</a></p></section>"""
-    return page("Sign up",content)
+                with get_db() as db:
+                    user = db.execute("INSERT INTO users(username,email,password_hash,role) VALUES(%s,%s,%s,'viewer') RETURNING id,username,role",
+                                      (username, email, generate_password_hash(password))).fetchone()
+                    db.execute("UPDATE users SET last_login_at=NOW() WHERE id=%s", (user["id"],))
+                invite = session.get("pending_invite_code")
+                session.clear()
+                session.permanent = True
+                session["user_id"] = user["id"]
+                session["username"] = user["username"]
+                session["role"] = user["role"]
+                if invite:
+                    session["pending_invite_code"] = invite
+                    flash(f"Welcome, {username}! Your account is ready. Continue to join your invited league.", "success")
+                    return redirect(url_for("join_league", invite_code=invite))
+                flash(f"Welcome, {username}! Your account is ready.", "success")
+                return redirect(url_for("home"))
+            except psycopg2.IntegrityError:
+                flash("That username or email is already registered.", "error")
+    content = """<section class="panel auth"><h2>Create your account</h2><form method="post" id="registerForm"><label>Username</label><input name="username" required minlength="3" maxlength="30" autocomplete="username"><label>Email address</label><input type="email" name="email" required autocomplete="email"><label>Password</label><input id="newPassword" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="password-meter"><span id="passwordBar"></span></div><p class="password-hint" id="passwordHint">Use at least 8 characters, including letters and numbers.</p><button type="submit">Create account</button></form><p class="small">Already registered? <a href="{{ url_for('login') }}">Sign in</a></p></section>
+    <script>(function(){const input=document.getElementById('newPassword'),bar=document.getElementById('passwordBar'),hint=document.getElementById('passwordHint'),form=document.getElementById('registerForm');if(!input)return;function check(){const v=input.value, length=v.length>=8, letters=/[A-Za-z]/.test(v), numbers=/[0-9]/.test(v), strong=length&&letters&&numbers, extra=strong&&v.length>=12&&/[^A-Za-z0-9]/.test(v);bar.style.width=(length?40:Math.min(35,v.length*4))+(letters&&numbers?60:0)+'%';bar.style.background=extra?'#20b978':strong?'#78c96b':'#d45c63';hint.textContent=strong?(extra?'Strong password.':'Good password.'):'Password needs '+(!length?'at least 8 characters':'')+(!length&&(!letters||!numbers)?', ':'')+(!letters?'letters':'')+(!letters&&!numbers?', ':'')+(!numbers?'numbers':'')+'.';return strong;}input.addEventListener('input',check);form.addEventListener('submit',e=>{if(!check()){e.preventDefault();hint.textContent='Please meet all password requirements before creating your account.';}});})();</script>"""
+    return page("Create account", content)
 
 
 @app.route("/login",methods=["GET","POST"])
@@ -1029,11 +589,13 @@ def login():
         username=request.form.get("username","").strip(); password=request.form.get("password","")
         with get_db() as db:
             user=db.execute("SELECT * FROM users WHERE username=%s",(username,)).fetchone()
-            if user and check_password_hash(user["password_hash"],password):
-                first_login=user["last_login_at"] is None
-                db.execute("UPDATE users SET last_login_at=NOW() WHERE id=%s",(user["id"],))
-            else: first_login=False
-        if user and check_password_hash(user["password_hash"],password):
+            valid_login = bool(user and check_password_hash(user["password_hash"], password))
+            if valid_login:
+                first_login = user["last_login_at"] is None
+                db.execute("UPDATE users SET last_login_at=NOW() WHERE id=%s", (user["id"],))
+            else:
+                first_login = False
+        if valid_login:
             invite=session.get("pending_invite_code")
             session.clear(); session.permanent=True
             session["user_id"]=user["id"]; session["username"]=user["username"]; session["role"]=user["role"]
