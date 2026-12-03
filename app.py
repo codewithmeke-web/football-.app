@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from threading import Lock
+from threading import Lock, Thread
 
 import psycopg2
 import requests
@@ -143,6 +143,22 @@ def admin_required(view):
     return wrapped
 
 
+def _refresh_api_cache(key, path, params):
+    """Refresh an expired API entry in the background so navigation can use stale data."""
+    try:
+        response = requests.get(f"{API_BASE}{path}", headers={"X-Auth-Token": FOOTBALL_API_KEY},
+                                params=params, timeout=8)
+        response.raise_for_status()
+        data = response.json()
+        with _api_lock:
+            _api_cache[key] = {"time": time.time(), "data": data, "refreshing_at": 0}
+    except (requests.RequestException, ValueError) as exc:
+        app.logger.warning("Background football data refresh failed: %s", type(exc).__name__)
+        with _api_lock:
+            if key in _api_cache:
+                _api_cache[key]["refreshing_at"] = 0
+
+
 def football_api(path, params=None):
     if not FOOTBALL_API_KEY:
         return None, "Football API key is not configured in Render."
@@ -151,11 +167,17 @@ def football_api(path, params=None):
     now = time.time()
     with _api_lock:
         cached = _api_cache.get(key)
-        if cached and now - cached["time"] < API_CACHE_SECONDS:
+        if cached:
+            if now - cached["time"] < API_CACHE_SECONDS:
+                return cached["data"], None
+            # Stale-while-revalidate: show the last good data immediately while refreshing it.
+            if now - cached.get("refreshing_at", 0) > 60:
+                cached["refreshing_at"] = now
+                Thread(target=_refresh_api_cache, args=(key, path, params), daemon=True).start()
             return cached["data"], None
     try:
         response = requests.get(f"{API_BASE}{path}", headers={"X-Auth-Token": FOOTBALL_API_KEY},
-                                params=params, timeout=12)
+                                params=params, timeout=7)
         if response.status_code == 403:
             return None, "Your football-data.org plan may not include this data."
         if response.status_code == 429:
@@ -163,10 +185,10 @@ def football_api(path, params=None):
         response.raise_for_status()
         data = response.json()
         with _api_lock:
-            _api_cache[key] = {"time": now, "data": data}
+            _api_cache[key] = {"time": time.time(), "data": data, "refreshing_at": 0}
         return data, None
     except requests.RequestException as exc:
-        print(f"Football API request failed: {type(exc).__name__}")
+        app.logger.warning("Football API request failed: %s", type(exc).__name__)
         return None, "Football data is temporarily unavailable. Please try again shortly."
     except ValueError:
         return None, "The football data provider returned an unreadable response."
@@ -214,7 +236,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }} | Football Hub</title>
 <style>
 :root{--bg:#071522;--panel:#10283a;--line:#203e53;--green:#20b978;--muted:#a9bdcb}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:88px}
+*{box-sizing:border-box}html{min-height:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{padding-bottom:22px;min-height:calc(100vh - 100px)}
 .wrap{width:min(1150px,94%);margin:22px auto}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;margin:16px 0}
 h2{font-size:20px;margin:0 0 14px}h3{margin:8px 0}a{color:#65dca5}input,select,textarea{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #35536a;border-radius:9px;background:#071a29;color:white}
 textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display:inline-block;border:0;border-radius:9px;padding:11px 15px;background:var(--green);color:#041b13;font-weight:800;text-decoration:none;cursor:pointer}
@@ -223,8 +245,8 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 .score,td strong{color:#43df98}.small,.muted{font-size:12px;color:var(--muted)}.tag{display:inline-block;padding:5px 8px;border-radius:20px;background:#193d50;color:#bcebd4;font-size:11px}
 .flash{padding:12px;border-radius:9px;margin:12px 0;background:#23445a}.flash.success{background:#164c39}.flash.warning{background:#604a1e}.flash.error{background:#612d35}.auth{max-width:460px;margin:35px auto}
 .hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.home-upcoming-scroll{max-height:390px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}.password-meter{height:7px;background:#29465b;border-radius:8px;overflow:hidden;margin:5px 0 8px}.password-meter span{display:block;height:100%;width:0;background:#d45c63;transition:width .2s,background .2s}.password-hint{font-size:12px;color:var(--muted);margin:4px 0 12px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
-.bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,1fr);background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom))}.bottom-nav a{display:flex;flex-direction:column;align-items:center;gap:4px;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
-.matches-phone{max-width:500px;margin:auto}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;min-width:100%;scroll-snap-align:start}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages,.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.percentages div{background:#203e53;padding:8px 2px;text-align:center;border-radius:7px;font-weight:bold}.percentages small{display:block;color:var(--muted);font-size:9px}.radio-grid label{text-align:center}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
+.bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom));touch-action:manipulation;transform:translateZ(0);will-change:transform}.bottom-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
+.matches-phone{max-width:500px;margin:auto;min-width:0}.day-heading{margin:18px 2px 8px;padding:8px 10px;border-left:3px solid var(--green);background:#10283a;border-radius:0 8px 8px 0;font-size:13px;font-weight:800;color:#dce8f1}.match-row{min-width:0}.match-team{min-width:0;overflow-wrap:anywhere}.match-centre{min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}.match-centre strong{font-size:16px;line-height:1.1}.match-time{font-size:11px;color:var(--muted);white-space:nowrap}.match-state{font-size:10px;font-weight:800;color:var(--green);letter-spacing:.4px}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;scroll-snap-align:start;min-height:1px}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px;text-align:center;font-size:12px;font-weight:800}.percent-track{height:6px;display:flex;overflow:hidden;border-radius:10px;background:#29465b;margin-top:7px}.percent-track span{display:block;height:100%}.percent-track .home-share{background:#20b978}.percent-track .draw-share{background:#e1b64b}.percent-track .away-share{background:#5a9de0}.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.radio-grid label{text-align:center;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 2px;border:1px solid #35536a;border-radius:8px;font-size:11px}.radio-grid input{width:auto;margin:0;accent-color:var(--green)}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:190px;padding:18px}.wrap{width:94%}}@media(max-width:380px){.fantasy-tabs button{font-size:10px}.fantasy-grid{grid-template-columns:1fr 48px 1fr}}
 </style></head><body>
 <nav class="bottom-nav">
@@ -234,6 +256,21 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 <a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
 <a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings','profile') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a></nav>
 <div class="wrap">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
+<script>
+(function(){
+  // Warm the next screen when a navigation item is touched, without delaying its tap.
+  const nav=document.querySelector('.bottom-nav'); if(!nav)return;
+  const warmed=new Set();
+  nav.querySelectorAll('a').forEach(a=>{
+    const warm=()=>{const href=a.href;if(!href||warmed.has(href)||a.classList.contains('active'))return;warmed.add(href);try{const link=document.createElement('link');link.rel='prefetch';link.href=href;link.as='document';document.head.appendChild(link);}catch(e){}};
+    a.addEventListener('touchstart',warm,{passive:true,once:true});
+    a.addEventListener('pointerenter',warm,{passive:true,once:true});
+  });
+  // Prevent accidental double taps from firing two expensive page requests.
+  let lastTap=0;
+  nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const now=Date.now();if(now-lastTap<350){e.preventDefault();return;}lastTap=now;});
+})();
+</script>
 </body></html>"""
 
 
@@ -258,9 +295,15 @@ def home():
         [m for m in matches if m.get("status") not in ("FINISHED", "CANCELLED", "POSTPONED", "AWARDED")],
         key=lambda m: m.get("utcDate", "")
     )[:5]
+    kenya_tz = timezone(timedelta(hours=3))
+    for match in upcoming:
+        try:
+            match["kickoff_local"] = datetime.fromisoformat(match.get("utcDate", "").replace("Z", "+00:00")).astimezone(kenya_tz).strftime("%H:%M")
+        except (ValueError, TypeError):
+            match["kickoff_local"] = "--:--"
     content = """<section class="hero"><div><h1>FOOTBALL HUB</h1><p>YOUR GAME. YOUR COMMUNITY.</p></div></section>
     <section class="panel"><h2>Upcoming Matches</h2><div class="home-upcoming-scroll">
-    {% for m in upcoming %}<a class="match-row" href="{{ url_for('match_detail',match_id=m.id,gameweek=m.matchday) }}"><span class="match-team">{{ m.homeTeam.shortName or m.homeTeam.name }}</span><span class="match-score">VS<small class="small">{{ m.utcDate[:16].replace('T',' ') }} UTC</small></span><span class="match-team">{{ m.awayTeam.shortName or m.awayTeam.name }}</span></a>{% else %}<p class="small">No upcoming matches are currently available.</p>{% endfor %}</div>
+    {% for m in upcoming %}<a class="match-row" href="{{ url_for('match_detail',match_id=m.id,gameweek=m.matchday) }}"><span class="match-team">{{ m.homeTeam.shortName or m.homeTeam.name }}</span><span class="match-score">VS<small class="small">{{ m.kickoff_local }}</small></span><span class="match-team">{{ m.awayTeam.shortName or m.awayTeam.name }}</span></a>{% else %}<p class="small">No upcoming matches are currently available.</p>{% endfor %}</div>
     {% if match_error %}<p class="small">{{ match_error }}</p>{% endif %}</section>"""
     return page("Home", content, upcoming=upcoming, match_error=match_error)
 
@@ -275,17 +318,46 @@ def fixtures():
     if selected not in gameweeks:
         upcoming = [m.get("matchday") for m in matches if m.get("matchday") is not None and m.get("status") in ("SCHEDULED","TIMED","IN_PLAY","PAUSED","EXTRA_TIME","PENALTY_SHOOTOUT")]
         selected = min(upcoming) if upcoming else (gameweeks[-1] if gameweeks else None)
-    week_matches = [m for m in matches if m.get("matchday") == selected][:10]
+    week_matches = [m for m in matches if m.get("matchday") == selected]
+    # Group every fixture in the gameweek by its local Kenya match date.
+    grouped = {}
+    kenya_tz = timezone(timedelta(hours=3))
+    for m in week_matches:
+        try:
+            kickoff = datetime.fromisoformat(m.get("utcDate", "").replace("Z", "+00:00")).astimezone(kenya_tz)
+            day_key = kickoff.date().isoformat()
+            kickoff_time = kickoff.strftime("%H:%M")
+            day_label = kickoff.strftime("%A")
+        except (ValueError, TypeError):
+            day_key, kickoff_time, day_label = "unknown", "--:--", "Date to be confirmed"
+        status = m.get("status", "")
+        score_data = (m.get("score") or {})
+        score = score_data.get("fullTime") or score_data.get("regularTime") or score_data.get("halfTime") or {}
+        if status == "FINISHED" and score.get("home") is not None and score.get("away") is not None:
+            centre, state = f"{score['home']} - {score['away']}", "FT"
+        elif status in ("IN_PLAY", "PAUSED", "EXTRA_TIME", "PENALTY_SHOOTOUT"):
+            centre = f"{score['home']} - {score['away']}" if score.get("home") is not None and score.get("away") is not None else "LIVE"
+            state = "LIVE" if centre != "LIVE" else ""
+        elif status in ("POSTPONED", "CANCELLED", "SUSPENDED", "AWARDED"):
+            centre, state = "VS", {"POSTPONED":"PPD", "CANCELLED":"CANC", "SUSPENDED":"SUSP", "AWARDED":"AWD"}.get(status, status)
+        else:
+            centre, state = "VS", ""
+        grouped.setdefault(day_key, {"label": day_label, "matches": []})["matches"].append({
+            "id": m.get("id"), "home": (m.get("homeTeam") or {}).get("shortName") or (m.get("homeTeam") or {}).get("name", "Home"),
+            "away": (m.get("awayTeam") or {}).get("shortName") or (m.get("awayTeam") or {}).get("name", "Away"),
+            "centre": centre, "state": state, "time": kickoff_time, "status": status
+        })
+    match_days = [grouped[k] for k in sorted(grouped)]
     index = gameweeks.index(selected) if selected in gameweeks else -1
     previous_week = gameweeks[index-1] if index > 0 else None
     next_week = gameweeks[index+1] if 0 <= index < len(gameweeks)-1 else None
     content = """<div class="matches-phone">{% if error %}<div class="flash warning">{{ error }}</div>{% endif %}
     <div class="tabs"><button class="tab active" type="button" data-index="0">Matches</button><button class="tab" type="button" data-index="1">Table</button></div>
     <div class="slider" id="matchesSlider"><section class="slide"><div class="week">{% if previous_week %}<a href="{{ url_for('fixtures',gameweek=previous_week) }}">❮</a>{% else %}<span></span>{% endif %}<strong>GAMEWEEK {{ selected or '-' }}</strong>{% if next_week %}<a href="{{ url_for('fixtures',gameweek=next_week) }}">❯</a>{% else %}<span></span>{% endif %}</div>
-    {% for m in week_matches %}<a class="match-row" href="{{ url_for('match_detail',match_id=m.id,gameweek=selected) }}"><span class="match-team">{{ m.homeTeam.name }}</span><span class="match-score">{% set s=m.score.fullTime or {} %}{% if m.status in ('IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT','FINISHED') and s.home is not none and s.away is not none %}{{ s.home }} - {{ s.away }}{% else %}VS{% endif %}<small class="small">{{ m.status }}</small></span><span class="match-team">{{ m.awayTeam.name }}</span></a>{% else %}<p class="small">No matches available for this gameweek.</p>{% endfor %}</section>
+    {% for day in match_days %}<h3 class="day-heading">{{ day.label }}</h3>{% for m in day.matches %}<a class="match-row" href="{{ url_for('match_detail',match_id=m.id,gameweek=selected) }}"><span class="match-team">{{ m.home }}</span><span class="match-centre">{% if m.state %}<small class="match-state">{{ m.state }}</small>{% endif %}<strong>{{ m.centre }}</strong>{% if m.state not in ('FT','LIVE','PPD','CANC','SUSP','AWD') %}<small class="match-time">{{ m.time }}</small>{% endif %}</span><span class="match-team">{{ m.away }}</span></a>{% endfor %}{% else %}<p class="small">No matches available for this gameweek.</p>{% endfor %}</section>
     <section class="slide"><div style="overflow-x:auto"><table style="min-width:430px"><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>{% for t in table %}<tr><td>{{ t.position }}</td><td>{{ t.team.shortName or t.team.name }}</td><td>{{ t.playedGames }}</td><td>{{ t.won }}</td><td>{{ t.draw }}</td><td>{{ t.lost }}</td><td>{{ t.goalDifference }}</td><td><strong>{{ t.points }}</strong></td></tr>{% else %}<tr><td colspan="8">Standings unavailable.</td></tr>{% endfor %}</table></div></section></div></div>
     <script>(function(){const s=document.getElementById('matchesSlider'),tabs=document.querySelectorAll('.tab');if(!s)return;function active(i){tabs.forEach((t,n)=>t.classList.toggle('active',n===i));}tabs.forEach(t=>t.addEventListener('click',()=>{const i=Number(t.dataset.index);s.scrollTo({left:i*s.clientWidth,behavior:'smooth'});active(i);}));let timer;s.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>active(Math.round(s.scrollLeft/s.clientWidth)),80);});})();</script>"""
-    return page("Fixtures", content, error=error or standing_error, selected=selected, previous_week=previous_week, next_week=next_week, week_matches=week_matches, table=table)
+    return page("Fixtures", content, error=error or standing_error, selected=selected, previous_week=previous_week, next_week=next_week, week_matches=week_matches, match_days=match_days, table=table)
 
 
 @app.route("/match/<int:match_id>")
@@ -381,10 +453,14 @@ def predictions():
     for m in week_matches:
         mid=int(m["id"]); counts=community.get(mid,{}); total=sum(counts.values())
         pct={p:round(counts.get(p,0)*100/total) if total else 0 for p in ("HOME","DRAW","AWAY")}
-        fantasy_matches.append({"id":mid,"home":m["homeTeam"]["name"],"away":m["awayTeam"]["name"],"kickoff":m["utcDate"],"pick":my_picks.get(mid),"percentages":pct,"has_community_picks":total>0})
+        try:
+            kickoff_local = datetime.fromisoformat(m["utcDate"].replace("Z", "+00:00")).astimezone(timezone(timedelta(hours=3))).strftime("%H:%M")
+        except (KeyError, ValueError, TypeError):
+            kickoff_local = "--:--"
+        fantasy_matches.append({"id":mid,"home":m["homeTeam"].get("shortName") or m["homeTeam"]["name"],"away":m["awayTeam"].get("shortName") or m["awayTeam"]["name"],"kickoff":m["utcDate"],"kickoff_local":kickoff_local,"pick":my_picks.get(mid),"percentages":pct,"has_community_picks":total>0})
     content="""<h2>🏆 Fantasy</h2><p class="small">Make predictions, earn points and compete with other players.</p><div class="fantasy-tabs"><button class="tab active" data-index="0" type="button">My Predictions</button><button class="tab" data-index="1" type="button">Games &amp; Points</button><button class="tab" data-index="2" type="button">🏆 FF Hub</button></div><div class="slider" id="fantasySlider">
     <section class="slide"><div class="week">{% if previous_week %}<a href="{{ url_for('predictions',gameweek=previous_week) }}">← Previous</a>{% else %}<span></span>{% endif %}<b>Gameweek {{ selected or 'Upcoming' }}</b>{% if next_week %}<a href="{{ url_for('predictions',gameweek=next_week) }}">Next →</a>{% else %}<span></span>{% endif %}</div><p class="small">Choose one outcome for every match. Community percentages show other players' picks.</p>{% if error %}<div class="flash warning">{{ error }}</div>{% endif %}
-    {% if fantasy_matches %}<form method="post"><input type="hidden" name="gameweek" value="{{ selected or '' }}">{% for m in fantasy_matches %}<div class="fantasy-card"><div class="small" style="text-align:center">{{ m.kickoff[:16].replace('T',' ') }} UTC</div><div class="fantasy-grid"><b>{{ m.home }}</b><b>DRAW</b><b>{{ m.away }}</b></div><div class="percentages"><div>{{ m.percentages.HOME }}%<small>Home</small></div><div>{{ m.percentages.DRAW }}%<small>Draw</small></div><div>{{ m.percentages.AWAY }}%<small>Away</small></div></div><div class="radio-grid">{% for value in ['HOME','DRAW','AWAY'] %}<label><input type="radio" name="pick_{{ m.id }}" value="{{ value }}" required {% if m.pick==value %}checked{% endif %}> {{ value }}</label>{% endfor %}</div></div>{% endfor %}<button style="width:100%" type="submit">Confirm Your Predictions</button></form>{% else %}<p class="small">No upcoming matches are available for predictions.</p>{% endif %}</section>
+    {% if fantasy_matches %}<form method="post"><input type="hidden" name="gameweek" value="{{ selected or '' }}">{% for m in fantasy_matches %}<div class="fantasy-card"><div class="small" style="text-align:center">{{ m.kickoff_local }}</div><div class="fantasy-grid"><b>{{ m.home }}</b><b>DRAW</b><b>{{ m.away }}</b></div><div class="percentages"><span>{{ m.percentages.HOME }}%</span><span>{{ m.percentages.DRAW }}%</span><span>{{ m.percentages.AWAY }}%</span></div><div class="percent-track"><span class="home-share" style="width:{{ m.percentages.HOME }}%"></span><span class="draw-share" style="width:{{ m.percentages.DRAW }}%"></span><span class="away-share" style="width:{{ m.percentages.AWAY }}%"></span></div><div class="radio-grid">{% for value in ['HOME','DRAW','AWAY'] %}<label title="{{ value }}"><input type="radio" name="pick_{{ m.id }}" value="{{ value }}" required {% if m.pick==value %}checked{% endif %}>{% if value=='HOME' %}{{ m.home }}{% elif value=='AWAY' %}{{ m.away }}{% else %}Draw{% endif %}</label>{% endfor %}</div></div>{% endfor %}<button style="width:100%" type="submit">Confirm Your Predictions</button></form>{% else %}<p class="small">No upcoming matches are available for predictions.</p>{% endif %}</section>
     <section class="slide"><h3>Games &amp; Points</h3><p class="small">Your personal performance and prediction history.</p><div class="stats-grid">{% for value,label in [(stats.completed,'Games Played'),(stats.total_points,'Total Points'),(stats.wins,'Wins'),(stats.draws,'Draws'),(stats.losses,'Losses')] %}<div class="stat"><strong>{{ value }}</strong>{{ label }}</div>{% endfor %}</div><h3>My Prediction History</h3>{% for p in my_rows[:20] %}<div class="result"><span><b>{{ p.home_team }} vs {{ p.away_team }}</b><br><small class="small">{{ p.pick }}</small></span><b>{% if p.points is none %}Pending{% elif p.points==3 %}+3 pts{% else %}0 pts{% endif %}</b></div>{% else %}<p class="small">No predictions made yet.</p>{% endfor %}</section>
     <section class="slide"><h3>🏆 FF Hub</h3><p class="small">Compete with other Football Hub players and climb the rankings.</p><div style="overflow-x:auto"><table><tr><th>Rank</th><th>Player</th><th>Games</th><th>Wins</th><th>Draws</th><th>Losses</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>#{{ loop.index }}</td><td>{{ p.username }}</td><td>{{ p.games_played }}</td><td>{{ p.wins }}</td><td>{{ p.draws }}</td><td>{{ p.losses }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="7">No leaderboard entries yet.</td></tr>{% endfor %}</table></div></section></div>
     <script>(function(){const s=document.getElementById('fantasySlider'),tabs=document.querySelectorAll('.fantasy-tabs .tab');if(!s)return;function active(i){tabs.forEach((t,n)=>t.classList.toggle('active',n===i));}tabs.forEach(t=>t.addEventListener('click',()=>{const i=+t.dataset.index;s.scrollTo({left:i*s.clientWidth,behavior:'smooth'});active(i);}));let timer;s.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>active(Math.max(0,Math.min(2,Math.round(s.scrollLeft/s.clientWidth)))),80);});})();</script>"""
@@ -407,7 +483,13 @@ def clubs():
     with get_db() as db: followed=db.execute("SELECT * FROM follows WHERE user_id=%s ORDER BY team_name",(session["user_id"],)).fetchall()
     names={t["team_name"] for t in followed}; all_matches,fixture_error=get_fixtures()
     updates=[m for m in all_matches if m.get("homeTeam",{}).get("name") in names or m.get("awayTeam",{}).get("name") in names]
-    content="""<section class="panel"><h2>💚 Follow your club</h2>{% if error %}<div class="flash warning">{{ error }}</div>{% endif %}<form method="post"><label>Premier League club</label><select name="team_id" required><option value="">Select a club</option>{% for t in teams %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select><button>Follow club</button></form></section><section class="panel"><h2>My followed clubs</h2>{% for t in followed %}<div class="result"><b>{{ t.team_name }}</b><form method="post" action="{{ url_for('unfollow',team_id=t.team_id) }}"><button class="secondary">Unfollow</button></form></div>{% else %}<p class="small">You are not following any clubs yet.</p>{% endfor %}</section><section class="panel"><h2>📣 Updates for my clubs</h2>{% if fixture_error %}<p class="small">{{ fixture_error }}</p>{% endif %}{% for m in updates %}<div class="result"><span>{{ m.homeTeam.name }} v {{ m.awayTeam.name }}<br><small class="small">{{ m.utcDate[:16].replace('T',' ') }} UTC</small></span><span class="tag">{{ m.status }} · {% if m.status=='FINISHED' %}{{ (m.score.fullTime or {}).get('home','-') }}-{{ (m.score.fullTime or {}).get('away','-') }}{% endif %}</span></div>{% else %}<p class="small">Follow a club to see its fixtures and results here.</p>{% endfor %}</section>"""
+    kenya_tz = timezone(timedelta(hours=3))
+    for match in updates:
+        try:
+            match["kickoff_local"] = datetime.fromisoformat(match.get("utcDate", "").replace("Z", "+00:00")).astimezone(kenya_tz).strftime("%H:%M")
+        except (ValueError, TypeError):
+            match["kickoff_local"] = "--:--"
+    content="""<section class="panel"><h2>💚 Follow your club</h2>{% if error %}<div class="flash warning">{{ error }}</div>{% endif %}<form method="post"><label>Premier League club</label><select name="team_id" required><option value="">Select a club</option>{% for t in teams %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select><button>Follow club</button></form></section><section class="panel"><h2>My followed clubs</h2>{% for t in followed %}<div class="result"><b>{{ t.team_name }}</b><form method="post" action="{{ url_for('unfollow',team_id=t.team_id) }}"><button class="secondary">Unfollow</button></form></div>{% else %}<p class="small">You are not following any clubs yet.</p>{% endfor %}</section><section class="panel"><h2>📣 Updates for my clubs</h2>{% if fixture_error %}<p class="small">{{ fixture_error }}</p>{% endif %}{% for m in updates %}<div class="result"><span>{{ m.homeTeam.name }} v {{ m.awayTeam.name }}<br><small class="small">{{ m.kickoff_local }}</small></span><span class="tag">{{ m.status }} · {% if m.status=='FINISHED' %}{{ (m.score.fullTime or {}).get('home','-') }}-{{ (m.score.fullTime or {}).get('away','-') }}{% endif %}</span></div>{% else %}<p class="small">Follow a club to see its fixtures and results here.</p>{% endfor %}</section>"""
     return page("Clubs",content,teams=teams,followed=followed,error=error,updates=updates,fixture_error=fixture_error)
 
 
