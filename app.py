@@ -244,7 +244,7 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.result,.fixture{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #294457}
 .score,td strong{color:#43df98}.small,.muted{font-size:12px;color:var(--muted)}.tag{display:inline-block;padding:5px 8px;border-radius:20px;background:#193d50;color:#bcebd4;font-size:11px}
 .flash{padding:12px;border-radius:9px;margin:12px 0;background:#23445a}.flash.success{background:#164c39}.flash.warning{background:#604a1e}.flash.error{background:#612d35}.auth{max-width:460px;margin:35px auto}
-.hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.home-upcoming-scroll{max-height:390px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}.password-meter{height:7px;background:#29465b;border-radius:8px;overflow:hidden;margin:5px 0 8px}.password-meter span{display:block;height:100%;width:0;background:#d45c63;transition:width .2s,background .2s}.password-hint{font-size:12px;color:var(--muted);margin:4px 0 12px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
+.hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.home-upcoming-scroll{max-height:390px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}.home-table-wrap{overflow-x:auto}.home-table{font-size:13px}.home-table th,.home-table td{padding:9px 8px}.home-table th:first-child,.home-table td:first-child{width:34px}.home-table th:last-child,.home-table td:last-child{text-align:right;width:48px}.home-club{font-weight:700;color:#f4f7fb}.password-meter{height:7px;background:#29465b;border-radius:8px;overflow:hidden;margin:5px 0 8px}.password-meter span{display:block;height:100%;width:0;background:#d45c63;transition:width .2s,background .2s}.password-hint{font-size:12px;color:var(--muted);margin:4px 0 12px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
 .bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom));touch-action:manipulation;transform:translateZ(0);will-change:transform}.bottom-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
 .matches-phone{max-width:500px;margin:auto;min-width:0}.day-heading{margin:18px 2px 8px;padding:8px 10px;border-left:3px solid var(--green);background:#10283a;border-radius:0 8px 8px 0;font-size:13px;font-weight:800;color:#dce8f1}.match-row{min-width:0}.match-team{min-width:0;overflow-wrap:anywhere}.match-centre{min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}.match-centre strong{font-size:16px;line-height:1.1}.match-time{font-size:11px;color:var(--muted);white-space:nowrap}.match-state{font-size:10px;font-weight:800;color:var(--green);letter-spacing:.4px}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;scroll-snap-align:start;min-height:1px}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px;text-align:center;font-size:12px;font-weight:800}.percent-track{height:6px;display:flex;overflow:hidden;border-radius:10px;background:#29465b;margin-top:7px}.percent-track span{display:block;height:100%}.percent-track .home-share{background:#20b978}.percent-track .draw-share{background:#e1b64b}.percent-track .away-share{background:#5a9de0}.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.radio-grid label{text-align:center;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 2px;border:1px solid #35536a;border-radius:8px;font-size:11px}.radio-grid input{width:auto;margin:0;accent-color:var(--green)}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:190px;padding:18px}.wrap{width:94%}}@media(max-width:380px){.fantasy-tabs button{font-size:10px}.fantasy-grid{grid-template-columns:1fr 48px 1fr}}
@@ -291,6 +291,11 @@ def get_standings():
 @app.route("/")
 def home():
     matches, match_error = get_fixtures()
+    # Reuse the same cached Premier League standings source as the Matches/Table screen.
+    # Only the first five real league positions are shown on Home.
+    standings, standings_error = get_standings()
+    top_five = standings[:5]
+
     upcoming = sorted(
         [m for m in matches if m.get("status") not in ("FINISHED", "CANCELLED", "POSTPONED", "AWARDED")],
         key=lambda m: m.get("utcDate", "")
@@ -298,14 +303,40 @@ def home():
     kenya_tz = timezone(timedelta(hours=3))
     for match in upcoming:
         try:
-            match["kickoff_local"] = datetime.fromisoformat(match.get("utcDate", "").replace("Z", "+00:00")).astimezone(kenya_tz).strftime("%H:%M")
+            match["kickoff_local"] = datetime.fromisoformat(
+                match.get("utcDate", "").replace("Z", "+00:00")
+            ).astimezone(kenya_tz).strftime("%H:%M")
         except (ValueError, TypeError):
             match["kickoff_local"] = "--:--"
+
     content = """<section class="hero"><div><h1>FOOTBALL HUB</h1><p>YOUR GAME. YOUR COMMUNITY.</p></div></section>
+    <section class="panel home-top-five">
+      <h2>Premier League · Top 5</h2>
+      <div class="home-table-wrap">
+        <table class="home-table">
+          <thead><tr><th>#</th><th>Club</th><th>Pts</th></tr></thead>
+          <tbody>
+          {% for team in top_five %}
+            <tr>
+              <td>{{ team.position }}</td>
+              <td class="home-club">{{ team.team.shortName or team.team.name }}</td>
+              <td><strong>{{ team.points }}</strong></td>
+            </tr>
+          {% else %}
+            <tr><td colspan="3" class="small">Premier League standings are temporarily unavailable.</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if standings_error %}<p class="small">{{ standings_error }}</p>{% endif %}
+    </section>
     <section class="panel"><h2>Upcoming Matches</h2><div class="home-upcoming-scroll">
     {% for m in upcoming %}<a class="match-row" href="{{ url_for('match_detail',match_id=m.id,gameweek=m.matchday) }}"><span class="match-team">{{ m.homeTeam.shortName or m.homeTeam.name }}</span><span class="match-score">VS<small class="small">{{ m.kickoff_local }}</small></span><span class="match-team">{{ m.awayTeam.shortName or m.awayTeam.name }}</span></a>{% else %}<p class="small">No upcoming matches are currently available.</p>{% endfor %}</div>
     {% if match_error %}<p class="small">{{ match_error }}</p>{% endif %}</section>"""
-    return page("Home", content, upcoming=upcoming, match_error=match_error)
+    return page(
+        "Home", content, upcoming=upcoming, match_error=match_error,
+        top_five=top_five, standings_error=standings_error
+    )
 
 
 @app.route("/fixtures")
