@@ -92,10 +92,7 @@ def init_db():
             user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY(league_id,user_id))""")
-        # Safe, additive login history migration.
         db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ")
-        # Create the configured administrator only if it does not already exist.
-        # Existing admin passwords are never overwritten at every server restart.
         admin_username = os.environ.get("ADMIN_USERNAME", "").strip()
         admin_password = os.environ.get("ADMIN_PASSWORD", "")
         if admin_username and admin_password:
@@ -170,7 +167,6 @@ def football_api(path, params=None):
         if cached:
             if now - cached["time"] < API_CACHE_SECONDS:
                 return cached["data"], None
-            # Stale-while-revalidate: show the last good data immediately while refreshing it.
             if now - cached.get("refreshing_at", 0) > 60:
                 cached["refreshing_at"] = now
                 Thread(target=_refresh_api_cache, args=(key, path, params), daemon=True).start()
@@ -255,20 +251,143 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 <a href="{{ url_for('predictions') }}" class="{% if request.endpoint=='predictions' %}active{% endif %}"><span class="nav-icon">🏆</span>Fantasy</a>
 <a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
 <a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings','profile') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a></nav>
-<div class="wrap">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
+<div class="wrap" id="pageContent">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
 <script>
-(function(){
-  // Warm the next screen when a navigation item is touched, without delaying its tap.
-  const nav=document.querySelector('.bottom-nav'); if(!nav)return;
-  const warmed=new Set();
-  nav.querySelectorAll('a').forEach(a=>{
-    const warm=()=>{const href=a.href;if(!href||warmed.has(href)||a.classList.contains('active'))return;warmed.add(href);try{const link=document.createElement('link');link.rel='prefetch';link.href=href;link.as='document';document.head.appendChild(link);}catch(e){}};
-    a.addEventListener('touchstart',warm,{passive:true,once:true});
-    a.addEventListener('pointerenter',warm,{passive:true,once:true});
-  });
-  // Prevent accidental double taps from firing two expensive page requests.
-  let lastTap=0;
-  nav.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;const now=Date.now();if(now-lastTap<350){e.preventDefault();return;}lastTap=now;});
+(function () {
+    "use strict";
+
+    const nav = document.querySelector(".bottom-nav");
+    const pageContent = document.getElementById("pageContent");
+    if (!nav || !pageContent) return;
+
+    let navigating = false;
+    let activeController = null;
+    const prefetched = new Set();
+
+    function updateActiveNavigation(newDocument) {
+        const newLinks = newDocument.querySelectorAll(".bottom-nav a");
+        const currentLinks = nav.querySelectorAll("a");
+
+        currentLinks.forEach((link, index) => {
+            link.classList.toggle(
+                "active",
+                Boolean(newLinks[index] && newLinks[index].classList.contains("active"))
+            );
+        });
+    }
+
+    function runPageScripts(container) {
+        container.querySelectorAll("script").forEach(oldScript => {
+            const newScript = document.createElement("script");
+
+            Array.from(oldScript.attributes).forEach(attribute => {
+                newScript.setAttribute(attribute.name, attribute.value);
+            });
+
+            newScript.textContent = oldScript.textContent;
+            oldScript.replaceWith(newScript);
+        });
+    }
+
+    function prefetch(url) {
+        if (!url || prefetched.has(url)) return;
+        prefetched.add(url);
+
+        fetch(url, {
+            method: "GET",
+            credentials: "same-origin",
+            headers: {"X-Requested-With": "XMLHttpRequest"}
+        }).catch(() => {
+            prefetched.delete(url);
+        });
+    }
+
+    async function navigate(url, addHistory) {
+        if (navigating) return;
+
+        const target = new URL(url, window.location.href);
+        if (target.origin !== window.location.origin) {
+            window.location.href = target.href;
+            return;
+        }
+
+        navigating = true;
+        if (activeController) activeController.abort();
+        activeController = new AbortController();
+
+        try {
+            const response = await fetch(target.href, {
+                method: "GET",
+                credentials: "same-origin",
+                headers: {"X-Requested-With": "XMLHttpRequest"},
+                signal: activeController.signal
+            });
+
+            if (!response.ok) {
+                window.location.href = target.href;
+                return;
+            }
+
+            const html = await response.text();
+            const newDocument = new DOMParser().parseFromString(html, "text/html");
+            const newContent = newDocument.querySelector("#pageContent");
+            const newNav = newDocument.querySelector(".bottom-nav");
+
+            if (!newContent || !newNav) {
+                window.location.href = response.url || target.href;
+                return;
+            }
+
+            pageContent.innerHTML = newContent.innerHTML;
+            updateActiveNavigation(newDocument);
+            document.title = newDocument.title || "Football Hub";
+
+            const finalUrl = response.url || target.href;
+            if (addHistory) {
+                window.history.pushState({footballHub: true}, "", finalUrl);
+            }
+
+            window.scrollTo(0, 0);
+            runPageScripts(pageContent);
+        } catch (error) {
+            if (error.name !== "AbortError") {
+                window.location.href = target.href;
+            }
+        } finally {
+            navigating = false;
+            activeController = null;
+        }
+    }
+
+    nav.querySelectorAll("a").forEach(link => {
+        link.addEventListener("touchstart", () => {
+            if (!link.classList.contains("active")) prefetch(link.href);
+        }, {passive: true});
+
+        link.addEventListener("pointerenter", () => {
+            if (!link.classList.contains("active")) prefetch(link.href);
+        }, {passive: true});
+    });
+
+    nav.addEventListener("click", event => {
+        const link = event.target.closest("a");
+        if (!link || event.defaultPrevented) return;
+        if (event.button !== 0 || event.ctrlKey || event.metaKey ||
+            event.shiftKey || event.altKey) return;
+        if (link.target && link.target !== "_self") return;
+        if (link.hasAttribute("download")) return;
+
+        const target = new URL(link.href, window.location.href);
+        if (target.origin !== window.location.origin) return;
+
+        event.preventDefault();
+        if (target.href === window.location.href) return;
+        navigate(target.href, true);
+    });
+
+    window.addEventListener("popstate", () => {
+        navigate(window.location.href, false);
+    });
 })();
 </script>
 </body></html>"""
@@ -291,8 +410,6 @@ def get_standings():
 @app.route("/")
 def home():
     matches, match_error = get_fixtures()
-    # Reuse the same cached Premier League standings source as the Matches/Table screen.
-    # Only the first five real league positions are shown on Home.
     standings, standings_error = get_standings()
     top_five = standings[:5]
 
@@ -350,7 +467,6 @@ def fixtures():
         upcoming = [m.get("matchday") for m in matches if m.get("matchday") is not None and m.get("status") in ("SCHEDULED","TIMED","IN_PLAY","PAUSED","EXTRA_TIME","PENALTY_SHOOTOUT")]
         selected = min(upcoming) if upcoming else (gameweeks[-1] if gameweeks else None)
     week_matches = [m for m in matches if m.get("matchday") == selected]
-    # Group every fixture in the gameweek by its local Kenya match date.
     grouped = {}
     kenya_tz = timezone(timedelta(hours=3))
     for m in week_matches:
@@ -447,7 +563,6 @@ def predictions():
             picks[mid]=pick
         if not picks:
             flash("There are no matches available for predictions.","warning"); return redirect(url_for("predictions"))
-        # Recheck kickoff/status at submission time; completed predictions cannot be overwritten.
         current_by_id={int(m["id"]):m for m in future}
         with get_db() as db:
             for m in week_matches:
@@ -603,7 +718,7 @@ def league_detail(league_id):
             WHERE lm.league_id=%s GROUP BY u.id,u.username
             ORDER BY points DESC,predictions DESC,u.username LIMIT 99""",(league_id,)).fetchall()
     invite_link=url_for("join_league",invite_code=league["invite_code"],_external=True)
-    content="""<section class="panel"><h2>🏆 {{ league.name }}</h2><p class="small">{{ league.visibility|title }} league · {{ total }} members · Created by {{ league.owner_name }}</p><label>Invitation link</label><input value="{{ invite_link }}" readonly onclick="this.select()"><p class="small">Share this link. Recipients can log in or register before joining.</p></section><section class="panel"><h2>FF Hub — League Members</h2><p class="small">Showing {{ members|length if show_all else [members|length,5]|min }} of up to 99 members</p>{% for p in (members if show_all else members[:5]) %}<div class="result"><span><b>#{{ loop.index if show_all else loop.index }} {{ p.username }}</b><br><small class="small">{{ p.predictions }} completed predictions</small></span><b class="score">{{ p.points }} pts</b></div>{% else %}<p class="small">No members yet.</p>{% endfor %}{% if members|length>5 %}{% if show_all %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id) }}">Show top 5</a>{% else %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,members='all') }}">See All Members</a>{% endif %}{% endif %}</section><section class="panel"><p><a class="btn" href="{{ url_for('league_detail',league_id=league.id,tab='leaderboard') }}">Leaderboard</a> <a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,tab='my-predictions') }}">My Predictions</a></p>{% if tab=='leaderboard' %}<h2>League Leaderboard</h2><div style="overflow-x:auto"><table><tr><th>#</th><th>Player</th><th>Completed</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>{{ offset+loop.index }}</td><td>{{ p.username }}</td><td>{{ p.predictions }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="4">No members found.</td></tr>{% endfor %}</table></div><p>{% if page_number>1 %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,page=page_number-1) }}">Previous</a>{% endif %} <span class="small">Page {{ page_number }}</span> {% if offset+100<total %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,page=page_number+1) }}">Next</a>{% endif %}</p>{% else %}<h2>My Predictions</h2>{% for p in my_predictions %}<div class="result"><span>{{ p.home_team }} v {{ p.away_team }}</span><span class="tag">{{ p.pick }} · {{ p.points if p.points is not none else 'Pending' }}</span></div>{% else %}<p class="small">You have not made any predictions yet.</p>{% endfor %}{% endif %}</section>"""
+    content="""<section class="panel"><h2>🏆 {{ league.name }}</h2><p class="small">{{ league.visibility|title }} league · {{ total }} members · Created by {{ league.owner_name }}</p><label>Invitation link</label><input value="{{ invite_link }}" readonly onclick="this.select()"><p class="small">Share this link. Recipients can log in or register before joining.</p></section><section class="panel"><h2>FF Hub — League Members</h2><p class="small">Showing {{ members|length if show_all else [members|length,5]|min }} of up to 99 members</p>{% for p in (members if show_all else members[:5]) %}<div class="result"><span><b>#{{ loop.index }} {{ p.username }}</b><br><small class="small">{{ p.predictions }} completed predictions</small></span><b class="score">{{ p.points }} pts</b></div>{% else %}<p class="small">No members yet.</p>{% endfor %}{% if members|length>5 %}{% if show_all %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id) }}">Show top 5</a>{% else %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,members='all') }}">See All Members</a>{% endif %}{% endif %}</section><section class="panel"><p><a class="btn" href="{{ url_for('league_detail',league_id=league.id,tab='leaderboard') }}">Leaderboard</a> <a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,tab='my-predictions') }}">My Predictions</a></p>{% if tab=='leaderboard' %}<h2>League Leaderboard</h2><div style="overflow-x:auto"><table><tr><th>#</th><th>Player</th><th>Completed</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>{{ offset+loop.index }}</td><td>{{ p.username }}</td><td>{{ p.predictions }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="4">No members found.</td></tr>{% endfor %}</table></div><p>{% if page_number>1 %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,page=page_number-1) }}">Previous</a>{% endif %} <span class="small">Page {{ page_number }}</span> {% if offset+100<total %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,page=page_number+1) }}">Next</a>{% endif %}</p>{% else %}<h2>My Predictions</h2>{% for p in my_predictions %}<div class="result"><span>{{ p.home_team }} v {{ p.away_team }}</span><span class="tag">{{ p.pick }} · {{ p.points if p.points is not none else 'Pending' }}</span></div>{% else %}<p class="small">You have not made any predictions yet.</p>{% endfor %}{% endif %}</section>"""
     return page("League",content,league=league,total=total,leaderboard=leaderboard,my_predictions=my_predictions,members=members,show_all=show_all,invite_link=invite_link,tab=tab,page_number=page_number,offset=offset)
 
 
@@ -655,7 +770,6 @@ def admin():
 def delete_news(news_id):
     with get_db() as db: db.execute("DELETE FROM news WHERE id=%s",(news_id,))
     flash("News article deleted.","success"); return redirect(url_for("admin"))
-
 
 @app.route("/register",methods=["GET","POST"])
 def register():
