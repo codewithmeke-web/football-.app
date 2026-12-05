@@ -148,20 +148,6 @@ def start_timer():
     request.start_time = time.perf_counter()
 
 
-@app.before_request
-def protect_post_requests():
-    if request.method != "POST":
-        return None
-    expected = session.get("_csrf_token")
-    supplied = (request.headers.get("X-CSRFToken", "") if request.is_json
-                else request.form.get("csrf_token", ""))
-    if not expected or not supplied or not secrets.compare_digest(expected, supplied):
-        if request.is_json:
-            return jsonify(success=False, message="Your session security token expired. Refresh the page and try again."), 400
-        abort(400, description="Your form security token is missing or expired. Refresh the page and try again.")
-    return None
-
-
 @app.after_request
 def log_request_time(response):
     elapsed = time.perf_counter() - getattr(request, "start_time", time.perf_counter())
@@ -285,74 +271,38 @@ def get_fixtures():
 
 
 def sync_h2h_results(matches):
-    """Score each H2H round using only fixtures that have actually finished.
-
-    Postponed, cancelled and abandoned fixtures do not block a round forever.
-    If a postponed fixture is later played, the existing round result is updated.
-    """
-    by_week = {}
+    """Create one head-to-head result for every pair after a whole PL gameweek finishes."""
+    by_week={}
     for match in matches:
-        week = match.get("matchday")
+        week=match.get("matchday")
         if week is not None:
-            by_week.setdefault(int(week), []).append(match)
-
+            by_week.setdefault(int(week),[]).append(match)
     with get_db() as db:
-        competitions = db.execute("SELECT id FROM h2h_leagues").fetchall()
-        terminal_statuses = {"FINISHED", "POSTPONED", "CANCELLED", "AWARDED"}
-        for week, week_matches in by_week.items():
-            # Do not score a round while any fixture is still scheduled or in play.
-            # A postponed/cancelled fixture is excluded from the round's prediction count.
-            if any(m.get("status") not in terminal_statuses for m in week_matches):
+        competitions=db.execute("SELECT id FROM h2h_leagues").fetchall()
+        for week,week_matches in by_week.items():
+            if not week_matches or any(m.get("status")!="FINISHED" for m in week_matches):
                 continue
-            finished_matches = [m for m in week_matches if m.get("status") == "FINISHED"]
-            if not finished_matches:
-                continue
-            finished_ids = [int(m["id"]) for m in finished_matches]
-            expected_predictions = len(finished_ids)
-
             for comp in competitions:
-                members = db.execute(
-                    "SELECT user_id FROM h2h_members WHERE h2h_league_id=%s ORDER BY user_id",
-                    (comp["id"],)
-                ).fetchall()
-                ids = [int(m["user_id"]) for m in members]
-                if len(ids) < 2:
-                    continue
-
-                counts = db.execute("""SELECT user_id,
-                    COUNT(*) FILTER(WHERE points=3) AS correct,
-                    COUNT(*) FILTER(WHERE points IS NOT NULL) AS completed
-                    FROM predictions
-                    WHERE user_id=ANY(%s) AND matchday=%s AND match_id=ANY(%s)
-                    GROUP BY user_id""", (ids, week, finished_ids)).fetchall()
-                stats = {
-                    int(row["user_id"]): (int(row["correct"] or 0), int(row["completed"] or 0))
-                    for row in counts
-                }
-
-                for i, player_a in enumerate(ids):
-                    for player_b in ids[i + 1:]:
-                        correct_a, done_a = stats.get(player_a, (0, 0))
-                        correct_b, done_b = stats.get(player_b, (0, 0))
-                        if done_a != expected_predictions or done_b != expected_predictions:
-                            continue
-                        if correct_a > correct_b:
-                            points_a, points_b = 3, 0
-                        elif correct_a < correct_b:
-                            points_a, points_b = 0, 3
-                        else:
-                            points_a, points_b = 1, 1
-                        db.execute("""INSERT INTO h2h_results(
-                            h2h_league_id,matchday,player_a,player_b,
-                            correct_a,correct_b,points_a,points_b
-                        ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)
-                        ON CONFLICT(h2h_league_id,matchday,player_a,player_b) DO UPDATE SET
-                            correct_a=EXCLUDED.correct_a,
-                            correct_b=EXCLUDED.correct_b,
-                            points_a=EXCLUDED.points_a,
-                            points_b=EXCLUDED.points_b""",
-                        (comp["id"], week, player_a, player_b,
-                         correct_a, correct_b, points_a, points_b))
+                members=db.execute("SELECT user_id FROM h2h_members WHERE h2h_league_id=%s ORDER BY user_id",(comp["id"],)).fetchall()
+                ids=[int(m["user_id"]) for m in members]
+                if len(ids)<2: continue
+                counts=db.execute("""SELECT user_id,COUNT(*) FILTER(WHERE points=3) AS correct,
+                    COUNT(*) FILTER(WHERE points IS NOT NULL) AS completed FROM predictions
+                    WHERE user_id=ANY(%s) AND matchday=%s GROUP BY user_id""",(ids,week)).fetchall()
+                stats={int(r["user_id"]):(int(r["correct"] or 0),int(r["completed"] or 0)) for r in counts}
+                for i,a in enumerate(ids):
+                    for b in ids[i+1:]:
+                        ca,done_a=stats.get(a,(0,0)); cb,done_b=stats.get(b,(0,0))
+                        if done_a!=len(week_matches) or done_b!=len(week_matches): continue
+                        if ca>cb: pa,pb=3,0
+                        elif ca<cb: pa,pb=0,3
+                        else: pa,pb=1,1
+                        db.execute("""INSERT INTO h2h_results(h2h_league_id,matchday,player_a,player_b,correct_a,correct_b,points_a,points_b)
+                            VALUES(%s,%s,%s,%s,%s,%s,%s,%s)
+                            ON CONFLICT(h2h_league_id,matchday,player_a,player_b) DO UPDATE SET
+                            correct_a=EXCLUDED.correct_a,correct_b=EXCLUDED.correct_b,
+                            points_a=EXCLUDED.points_a,points_b=EXCLUDED.points_b""",
+                            (comp["id"],week,a,b,ca,cb,pa,pb))
 
 
 def award_h2h_cups_if_season_ended():
@@ -382,7 +332,7 @@ def award_h2h_cups_if_season_ended():
 
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="{{ csrf_token|default('') }}"><title>{{ title }} | Football Hub</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }} | Football Hub</title>
 <style>
 :root{--bg:#071522;--panel:#10283a;--line:#203e53;--green:#20b978;--muted:#a9bdcb}
 *{box-sizing:border-box}html{min-height:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{padding-bottom:22px;min-height:calc(100vh - 100px)}#pageContent.page-enter{animation:pageEnter .16s ease-out}@keyframes pageEnter{from{opacity:.88;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
@@ -394,16 +344,17 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 .score,td strong{color:#43df98}.small,.muted{font-size:12px;color:var(--muted)}.tag{display:inline-block;padding:5px 8px;border-radius:20px;background:#193d50;color:#bcebd4;font-size:11px}
 .flash{padding:12px;border-radius:9px;margin:12px 0;background:#23445a}.flash.success{background:#164c39}.flash.warning{background:#604a1e}.flash.error{background:#612d35}.auth{max-width:460px;margin:35px auto}
 .hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.home-upcoming-scroll{max-height:390px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}.home-table-wrap{overflow-x:auto}.home-table{font-size:13px}.home-table th,.home-table td{padding:9px 8px}.home-table th:first-child,.home-table td:first-child{width:34px}.home-table th:last-child,.home-table td:last-child{text-align:right;width:48px}.home-club{font-weight:700;color:#f4f7fb}.password-meter{height:7px;background:#29465b;border-radius:8px;overflow:hidden;margin:5px 0 8px}.password-meter span{display:block;height:100%;width:0;background:#d45c63;transition:width .2s,background .2s}.password-hint{font-size:12px;color:var(--muted);margin:4px 0 12px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
-.bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom));touch-action:manipulation;transform:translateZ(0);will-change:transform}.bottom-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
+.bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom));touch-action:manipulation;transform:translateZ(0);will-change:transform}.bottom-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
 .matches-phone{max-width:500px;margin:auto;min-width:0}.day-heading{margin:18px 2px 8px;padding:8px 10px;border-left:3px solid var(--green);background:#10283a;border-radius:0 8px 8px 0;font-size:13px;font-weight:800;color:#dce8f1}.match-row{min-width:0}.match-team{min-width:0;overflow-wrap:anywhere}.match-centre{min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}.match-centre strong{font-size:16px;line-height:1.1}.match-time{font-size:11px;color:var(--muted);white-space:nowrap}.match-state{font-size:10px;font-weight:800;color:var(--green);letter-spacing:.4px}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-snap-stop:always;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;scroll-snap-align:start;min-height:1px}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-match-scroll{max-height:calc(100dvh - 270px);min-height:220px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:0 3px 8px;scrollbar-width:thin}.fantasy-match-scroll form{padding-bottom:8px}.fantasy-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px;text-align:center;font-size:12px;font-weight:800}.percent-track{height:6px;display:flex;overflow:hidden;border-radius:10px;background:#29465b;margin-top:7px}.percent-track span{display:block;height:100%}.percent-track .home-share{background:#20b978}.percent-track .draw-share{background:#e1b64b}.percent-track .away-share{background:#5a9de0}.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.radio-grid label{text-align:center;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 2px;border:1px solid #35536a;border-radius:8px;font-size:11px}.radio-grid input{width:auto;margin:0;accent-color:var(--green)}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
 .league-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.league-tabs .tab{padding:12px 3px;text-align:center;text-decoration:none;font-weight:800;font-size:13px}.league-section-title{color:#9fc8ff;font-size:22px}.ffhub-title{font-size:34px!important;letter-spacing:3px;font-weight:900!important;color:#9fc8ff}.chat-scroll{max-height:280px;overflow-y:auto;overscroll-behavior:contain}.league-tabs+.panel{margin-top:12px}.bottom-nav{bottom:0}.ad-banner-slot{display:none;position:fixed;left:0;right:0;bottom:0;z-index:9998;min-height:90px;background:#fff;color:#222;align-items:center;justify-content:center;text-align:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #ddd}.ad-banner-slot ins{display:block;width:100%;min-height:70px}.has-bottom-ad body{padding-bottom:190px}.has-bottom-ad .bottom-nav{bottom:90px}.has-bottom-ad .ad-banner-slot{display:flex}.has-bottom-ad .wrap{padding-bottom:12px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:190px;padding:18px}.wrap{width:94%}}@media(max-width:380px){.fantasy-tabs button{font-size:10px}.fantasy-grid{grid-template-columns:1fr 48px 1fr}}
 </style></head><body>
 <nav class="bottom-nav">
-<a href="{{ url_for('home') }}" class="{% if request.endpoint in ('home','settings','profile','clubs') %}active{% endif %}"><span class="nav-icon">⌂</span>Home</a>
+<a href="{{ url_for('home') }}" class="{% if request.endpoint=='home' %}active{% endif %}"><span class="nav-icon">⌂</span>Home</a>
 <a href="{{ url_for('fixtures') }}" class="{% if request.endpoint in ('fixtures','match_detail') %}active{% endif %}"><span class="nav-icon">⚽</span>Matches</a>
 <a href="{{ url_for('predictions') }}" class="{% if request.endpoint=='predictions' %}active{% endif %}"><span class="nav-icon">🏆</span>Fantasy</a>
-<a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league','h2h_detail','join_h2h') %}active{% endif %}"><span class="nav-icon">👥</span>Leagues</a></nav>
+<a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league','h2h_detail','join_h2h') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
+<a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings','profile') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a></nav>
 {% if adsense_client and adsense_slot %}<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ adsense_client }}" crossorigin="anonymous"></script><div class="ad-banner-slot"><ins class="adsbygoogle" style="display:block" data-ad-client="{{ adsense_client }}" data-ad-slot="{{ adsense_slot }}" data-ad-format="horizontal" data-full-width-responsive="true"></ins></div><script>(window.adsbygoogle=window.adsbygoogle||[]).push({});document.documentElement.classList.add('has-bottom-ad');</script>{% endif %}<div class="wrap" id="pageContent">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
 <script>
 (function () {
@@ -556,16 +507,7 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 def page(title, content, **context):
     context.setdefault("adsense_client", os.environ.get("ADSENSE_CLIENT", "").strip())
     context.setdefault("adsense_slot", os.environ.get("ADSENSE_SLOT", "").strip())
-    csrf_token = session.get("_csrf_token")
-    if not csrf_token:
-        csrf_token = secrets.token_urlsafe(32)
-        session["_csrf_token"] = csrf_token
-    rendered_content = render_template_string(content, **context)
-    csrf_input = f'<input type="hidden" name="csrf_token" value="{csrf_token}">'
-    rendered_content = re.sub(r"(<form\b[^>]*>)", lambda match: match.group(1) + csrf_input,
-                              rendered_content, flags=re.IGNORECASE)
-    context["csrf_token"] = csrf_token
-    return render_template_string(PAGE, title=title, content=rendered_content, **context)
+    return render_template_string(PAGE, title=title, content=render_template_string(content, **context), **context)
 
 
 def get_standings():
@@ -597,7 +539,7 @@ def home():
         except (ValueError, TypeError):
             match["kickoff_local"] = "--:--"
 
-    content = """<section class="hero"><div><h1>FOOTBALL HUB</h1><p>YOUR GAME. YOUR COMMUNITY.</p>{% if session.get('user_id') %}<a class="btn secondary" href="{{ url_for('settings') }}">⚙ Account &amp; Settings</a>{% endif %}</div></section>
+    content = """<section class="hero"><div><h1>FOOTBALL HUB</h1><p>YOUR GAME. YOUR COMMUNITY.</p></div></section>
     <section class="panel home-top-five">
       <h2>Premier League · Top 5</h2>
       <div class="home-table-wrap">
@@ -801,10 +743,10 @@ def predictions():
         fantasy_matches.append({"id":mid,"home":m["homeTeam"].get("shortName") or m["homeTeam"]["name"],"away":m["awayTeam"].get("shortName") or m["awayTeam"]["name"],"kickoff":m["utcDate"],"kickoff_local":kickoff_local,"pick":my_picks.get(mid),"percentages":pct,"has_community_picks":total>0})
     content="""<h2>🏆 Fantasy</h2><p class="small">Make predictions, earn points and compete with other players.</p><div class="fantasy-tabs"><button class="tab active" data-index="0" type="button">My Predictions</button><button class="tab" data-index="1" type="button">Games &amp; Points</button><button class="tab" data-index="2" type="button">🏆 FF Hub</button></div><div class="slider" id="fantasySlider">
     <section class="slide"><div class="week">{% if previous_week %}<a href="{{ url_for('predictions',gameweek=previous_week) }}">← Previous</a>{% else %}<span></span>{% endif %}<b>Gameweek {{ selected or 'Upcoming' }}</b>{% if next_week %}<a href="{{ url_for('predictions',gameweek=next_week) }}">Next →</a>{% else %}<span></span>{% endif %}</div><p class="small">Choose one outcome for every match. Community percentages show other players' picks.</p>{% if error %}<div class="flash warning">{{ error }}</div>{% endif %}
-    {% if fantasy_matches %}<div class="fantasy-match-scroll"><form method="post" id="predictionForm"><input type="hidden" name="gameweek" value="{{ selected or '' }}">{% for m in fantasy_matches %}<div class="fantasy-card" data-match-id="{{ m.id }}" data-saved-pick="{{ m.pick or '' }}"><div class="small" style="text-align:center">{{ m.kickoff_local }}</div><div class="fantasy-grid"><b>{{ m.home }}</b><b>DRAW</b><b>{{ m.away }}</b></div><div class="percentages"><span>{{ m.percentages.HOME }}%</span><span>{{ m.percentages.DRAW }}%</span><span>{{ m.percentages.AWAY }}%</span></div><div class="percent-track"><span class="home-share" style="width:{{ m.percentages.HOME }}%"></span><span class="draw-share" style="width:{{ m.percentages.DRAW }}%"></span><span class="away-share" style="width:{{ m.percentages.AWAY }}%"></span></div><div class="radio-grid">{% for value in ['HOME','DRAW','AWAY'] %}<label title="{{ value }}"><input type="radio" name="pick_{{ m.id }}" value="{{ value }}" {% if m.pick==value %}checked{% endif %}>{% if value=='HOME' %}{{ m.home }}{% elif value=='AWAY' %}{{ m.away }}{% else %}Draw{% endif %}</label>{% endfor %}</div><div class="small prediction-save-status" aria-live="polite" style="min-height:16px;text-align:center">{% if m.pick %}Saved{% endif %}</div></div>{% endfor %}<p class="small" id="predictionSaveNotice" aria-live="polite" style="text-align:center;min-height:18px">Your choices save automatically when tapped.</p><noscript><button style="width:100%" type="submit">Save Predictions</button></noscript></form></div>{% else %}<p class="small">No upcoming matches are available for predictions.</p>{% endif %}</section>
+    {% if fantasy_matches %}<div class="fantasy-match-scroll"><form method="post" id="predictionForm"><input type="hidden" name="gameweek" value="{{ selected or '' }}">{% for m in fantasy_matches %}<div class="fantasy-card" data-match-id="{{ m.id }}"><div class="small" style="text-align:center">{{ m.kickoff_local }}</div><div class="fantasy-grid"><b>{{ m.home }}</b><b>DRAW</b><b>{{ m.away }}</b></div><div class="percentages"><span>{{ m.percentages.HOME }}%</span><span>{{ m.percentages.DRAW }}%</span><span>{{ m.percentages.AWAY }}%</span></div><div class="percent-track"><span class="home-share" style="width:{{ m.percentages.HOME }}%"></span><span class="draw-share" style="width:{{ m.percentages.DRAW }}%"></span><span class="away-share" style="width:{{ m.percentages.AWAY }}%"></span></div><div class="radio-grid">{% for value in ['HOME','DRAW','AWAY'] %}<label title="{{ value }}"><input type="radio" name="pick_{{ m.id }}" value="{{ value }}" {% if m.pick==value %}checked{% endif %}>{% if value=='HOME' %}{{ m.home }}{% elif value=='AWAY' %}{{ m.away }}{% else %}Draw{% endif %}</label>{% endfor %}</div><div class="small prediction-save-status" aria-live="polite" style="min-height:16px;text-align:center">{% if m.pick %}Saved{% endif %}</div></div>{% endfor %}<p class="small" id="predictionSaveNotice" aria-live="polite" style="text-align:center;min-height:18px">Your choices save automatically when tapped.</p><noscript><button style="width:100%" type="submit">Save Predictions</button></noscript></form></div>{% else %}<p class="small">No upcoming matches are available for predictions.</p>{% endif %}</section>
     <section class="slide"><h3>Games &amp; Points</h3><p class="small">Your personal performance and prediction history.</p><div class="stats-grid">{% for value,label in [(stats.completed,'Games Played'),(stats.total_points,'Total Points'),(stats.wins,'Wins'),(stats.draws,'Draws'),(stats.losses,'Losses')] %}<div class="stat"><strong>{{ value }}</strong>{{ label }}</div>{% endfor %}</div><h3>My Prediction History</h3>{% for p in my_rows[:20] %}<div class="result"><span><b>{{ p.home_team }} vs {{ p.away_team }}</b><br><small class="small">{{ p.pick }}</small></span><b>{% if p.points is none %}Pending{% elif p.points==3 %}+3 pts{% else %}0 pts{% endif %}</b></div>{% else %}<p class="small">No predictions made yet.</p>{% endfor %}</section>
     <section class="slide"><h3>🏆 FF Hub</h3><p class="small">Compete with other Football Hub players and climb the rankings.</p><div style="overflow-x:auto"><table><tr><th>Rank</th><th>Player</th><th>Games</th><th>Wins</th><th>Draws</th><th>Losses</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>#{{ loop.index }}</td><td>{{ p.username }}</td><td>{{ p.games_played }}</td><td>{{ p.wins }}</td><td>{{ p.draws }}</td><td>{{ p.losses }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="7">No leaderboard entries yet.</td></tr>{% endfor %}</table></div></section></div>
-    <script>(function(){const s=document.getElementById('fantasySlider'),tabs=document.querySelectorAll('.fantasy-tabs .tab');if(!s)return;function active(i){tabs.forEach((t,n)=>t.classList.toggle('active',n===i));}tabs.forEach(t=>t.addEventListener('click',()=>{const i=+t.dataset.index;s.scrollTo({left:i*s.clientWidth,behavior:'smooth'});active(i);}));let timer;s.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>active(Math.max(0,Math.min(2,Math.round(s.scrollLeft/s.clientWidth)))),80);});const form=document.getElementById('predictionForm');if(form){form.addEventListener('change',async e=>{const radio=e.target;if(!radio.matches('input[type=radio]'))return;const card=radio.closest('.fantasy-card'),status=card.querySelector('.prediction-save-status'),notice=document.getElementById('predictionSaveNotice');card.querySelectorAll('input[type=radio]').forEach(x=>x.disabled=true);status.textContent='Saving…';notice.textContent='';try{const response=await fetch(window.location.pathname+window.location.search,{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest','X-CSRFToken':document.querySelector('meta[name="csrf-token"]').content},body:JSON.stringify({match_id:card.dataset.matchId,pick:radio.value})});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.message||'Could not save this prediction.');status.textContent='✓ Prediction saved!';notice.textContent='';card.dataset.savedPick=radio.value;}catch(error){status.textContent='Not saved';notice.textContent=error.message;const savedPick=card.dataset.savedPick||'';card.querySelectorAll('input[type=radio]').forEach(x=>{x.checked=(x.value===savedPick);});}finally{card.querySelectorAll('input[type=radio]').forEach(x=>x.disabled=false);}});}})();</script>"""
+    <script>(function(){const s=document.getElementById('fantasySlider'),tabs=document.querySelectorAll('.fantasy-tabs .tab');if(!s)return;function active(i){tabs.forEach((t,n)=>t.classList.toggle('active',n===i));}tabs.forEach(t=>t.addEventListener('click',()=>{const i=+t.dataset.index;s.scrollTo({left:i*s.clientWidth,behavior:'smooth'});active(i);}));let timer;s.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>active(Math.max(0,Math.min(2,Math.round(s.scrollLeft/s.clientWidth)))),80);});const form=document.getElementById('predictionForm');if(form){form.addEventListener('change',async e=>{const radio=e.target;if(!radio.matches('input[type=radio]'))return;const card=radio.closest('.fantasy-card'),status=card.querySelector('.prediction-save-status'),notice=document.getElementById('predictionSaveNotice');card.querySelectorAll('input[type=radio]').forEach(x=>x.disabled=true);status.textContent='Saving…';notice.textContent='';try{const response=await fetch(window.location.pathname+window.location.search,{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},body:JSON.stringify({match_id:card.dataset.matchId,pick:radio.value})});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.message||'Could not save this prediction.');status.textContent='✓ Prediction saved!';notice.textContent='';}catch(error){status.textContent='Not saved';notice.textContent=error.message;radio.checked=false;}finally{card.querySelectorAll('input[type=radio]').forEach(x=>x.disabled=false);}});}})();</script>"""
     return page("Fantasy",content,error=error,fantasy_matches=fantasy_matches,selected=selected,previous_week=previous_week,next_week=next_week,stats=stats,my_rows=my_rows,leaderboard=leaderboard)
 
 
