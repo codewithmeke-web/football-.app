@@ -813,4 +813,58 @@ def register():
                 return redirect(url_for("home"))
             except psycopg2.IntegrityError:
                 flash("That username or email is already registered.", "error")
-    content = """<section class="panel auth"><h2>Create your account</h2><form method="post" id="registerForm"><label>Username</label><input name="username" required minlength="3" maxlength="30" autocomplete="username"><label>Email address</label><input type="email" name="email" required autocomplete="email"><label>Password</label><input id="newPassword" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="password-meter"><span id="passwordBar"></span></div><p class="password-hin
+   content = """<section class="panel auth"><h2>Create your account</h2><form method="post" id="registerForm"><label>Username</label><input name="username" required minlength="3" maxlength="30" autocomplete="username"><label>Email address</label><input type="email" name="email" required autocomplete="email"><label>Password</label><input id="newPassword" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="password-meter"><span id="passwordBar"></span></div><p class="password-hint" id="passwordHint">Use at least 8 characters, including letters and numbers.</p><button type="submit">Create account</button></form><p class="small">Already registered? <a href="{{ url_for('login') }}">Sign in</a></p></section>
+    <script>(function(){const input=document.getElementById('newPassword'),bar=document.getElementById('passwordBar'),hint=document.getElementById('passwordHint'),form=document.getElementById('registerForm');if(!input)return;function check(){const v=input.value, length=v.length>=8, letters=/[A-Za-z]/.test(v), numbers=/[0-9]/.test(v), strong=length&&letters&&numbers, extra=strong&&v.length>=12&&/[^A-Za-z0-9]/.test(v);bar.style.width=(length?40:Math.min(35,v.length*4))+(letters&&numbers?60:0)+'%';bar.style.background=extra?'#20b978':strong?'#78c96b':'#d45c63';hint.textContent=strong?(extra?'Strong password.':'Good password.'):'Password needs '+(!length?'at least 8 characters':'')+(!length&&(!letters||!numbers)?', ':'')+(!letters?'letters':'')+(!letters&&!numbers?', ':'')+(!numbers?'numbers':'')+'.';return strong;}input.addEventListener('input',check);form.addEventListener('submit',e=>{if(!check()){e.preventDefault();hint.textContent='Please meet all password requirements before creating your account.';}});})();</script>"""
+    return page("Create account", content)
+
+
+@app.route("/login",methods=["GET","POST"])
+def login():
+    if request.method=="POST":
+        username=request.form.get("username","").strip(); password=request.form.get("password","")
+        with get_db() as db:
+            user=db.execute("SELECT * FROM users WHERE username=%s",(username,)).fetchone()
+            valid_login = bool(user and check_password_hash(user["password_hash"], password))
+            if valid_login:
+                first_login = user["last_login_at"] is None
+                db.execute("UPDATE users SET last_login_at=NOW() WHERE id=%s", (user["id"],))
+            else:
+                first_login = False
+        if valid_login:
+            invite=session.get("pending_invite_code")
+            session.clear(); session.permanent=True
+            session["user_id"]=user["id"]; session["username"]=user["username"]; session["role"]=user["role"]
+            flash(("Welcome" if first_login else "Welcome back")+f", {user['username']}!","success")
+            if invite: return redirect(url_for("join_league",invite_code=invite))
+            target=request.args.get("next","")
+            if target.startswith("/") and not target.startswith("//"): return redirect(target)
+            return redirect(url_for("home"))
+        flash("Incorrect username or password.","error")
+    content="""<section class="panel auth"><h2>Log in</h2><form method="post"><label>Username</label><input name="username" required><label>Password</label><input type="password" name="password" required><button>Log in</button></form><p>New here? <a href="{{ url_for('register') }}">Create an account</a></p></section>"""
+    return page("Login",content)
+
+
+@app.route("/logout",methods=["POST"])
+def logout():
+    session.clear(); flash("You have logged out.","success"); return redirect(url_for("home"))
+
+
+@app.route("/delete/<int:match_id>",methods=["POST"])
+@admin_required
+def delete_match(match_id):
+    with get_db() as db: db.execute("DELETE FROM matches WHERE id=%s",(match_id,))
+    flash("Manual match result deleted.","success"); return redirect(url_for("admin"))
+
+
+@app.errorhandler(403)
+def forbidden(_error):
+    return page("Access denied","<section class='panel'><h2>403 — Access denied</h2><p>Your account cannot access this page.</p><a class='btn' href='/'>Back to home</a></section>"),403
+
+
+@app.errorhandler(404)
+def not_found(_error):
+    return page("Not found","<section class='panel'><h2>404 — Page not found</h2><a class='btn' href='/'>Back to home</a></section>"),404
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0",port=int(os.environ.get("PORT",10000)))
