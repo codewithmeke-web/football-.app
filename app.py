@@ -1,4 +1,4 @@
-import os
+ import os
 import re
 import secrets
 import time
@@ -232,7 +232,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }} | Football Hub</title>
 <style>
 :root{--bg:#071522;--panel:#10283a;--line:#203e53;--green:#20b978;--muted:#a9bdcb}
-*{box-sizing:border-box}html{min-height:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{padding-bottom:22px;min-height:calc(100vh - 100px)}
+*{box-sizing:border-box}html{min-height:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{padding-bottom:22px;min-height:calc(100vh - 100px)}#pageContent.page-enter{animation:pageEnter .16s ease-out}@keyframes pageEnter{from{opacity:.88;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 .wrap{width:min(1150px,94%);margin:22px auto}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;margin:16px 0}
 h2{font-size:20px;margin:0 0 14px}h3{margin:8px 0}a{color:#65dca5}input,select,textarea{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #35536a;border-radius:9px;background:#071a29;color:white}
 textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display:inline-block;border:0;border-radius:9px;padding:11px 15px;background:var(--green);color:#041b13;font-weight:800;text-decoration:none;cursor:pointer}
@@ -242,7 +242,7 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 .flash{padding:12px;border-radius:9px;margin:12px 0;background:#23445a}.flash.success{background:#164c39}.flash.warning{background:#604a1e}.flash.error{background:#612d35}.auth{max-width:460px;margin:35px auto}
 .hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.home-upcoming-scroll{max-height:390px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}.home-table-wrap{overflow-x:auto}.home-table{font-size:13px}.home-table th,.home-table td{padding:9px 8px}.home-table th:first-child,.home-table td:first-child{width:34px}.home-table th:last-child,.home-table td:last-child{text-align:right;width:48px}.home-club{font-weight:700;color:#f4f7fb}.password-meter{height:7px;background:#29465b;border-radius:8px;overflow:hidden;margin:5px 0 8px}.password-meter span{display:block;height:100%;width:0;background:#d45c63;transition:width .2s,background .2s}.password-hint{font-size:12px;color:var(--muted);margin:4px 0 12px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
 .bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom));touch-action:manipulation;transform:translateZ(0);will-change:transform}.bottom-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
-.matches-phone{max-width:500px;margin:auto;min-width:0}.day-heading{margin:18px 2px 8px;padding:8px 10px;border-left:3px solid var(--green);background:#10283a;border-radius:0 8px 8px 0;font-size:13px;font-weight:800;color:#dce8f1}.match-row{min-width:0}.match-team{min-width:0;overflow-wrap:anywhere}.match-centre{min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}.match-centre strong{font-size:16px;line-height:1.1}.match-time{font-size:11px;color:var(--muted);white-space:nowrap}.match-state{font-size:10px;font-weight:800;color:var(--green);letter-spacing:.4px}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;scroll-snap-align:start;min-height:1px}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px;text-align:center;font-size:12px;font-weight:800}.percent-track{height:6px;display:flex;overflow:hidden;border-radius:10px;background:#29465b;margin-top:7px}.percent-track span{display:block;height:100%}.percent-track .home-share{background:#20b978}.percent-track .draw-share{background:#e1b64b}.percent-track .away-share{background:#5a9de0}.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.radio-grid label{text-align:center;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 2px;border:1px solid #35536a;border-radius:8px;font-size:11px}.radio-grid input{width:auto;margin:0;accent-color:var(--green)}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
+.matches-phone{max-width:500px;margin:auto;min-width:0}.day-heading{margin:18px 2px 8px;padding:8px 10px;border-left:3px solid var(--green);background:#10283a;border-radius:0 8px 8px 0;font-size:13px;font-weight:800;color:#dce8f1}.match-row{min-width:0}.match-team{min-width:0;overflow-wrap:anywhere}.match-centre{min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}.match-centre strong{font-size:16px;line-height:1.1}.match-time{font-size:11px;color:var(--muted);white-space:nowrap}.match-state{font-size:10px;font-weight:800;color:var(--green);letter-spacing:.4px}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-snap-stop:always;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;scroll-snap-align:start;min-height:1px}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px;text-align:center;font-size:12px;font-weight:800}.percent-track{height:6px;display:flex;overflow:hidden;border-radius:10px;background:#29465b;margin-top:7px}.percent-track span{display:block;height:100%}.percent-track .home-share{background:#20b978}.percent-track .draw-share{background:#e1b64b}.percent-track .away-share{background:#5a9de0}.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.radio-grid label{text-align:center;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 2px;border:1px solid #35536a;border-radius:8px;font-size:11px}.radio-grid input{width:auto;margin:0;accent-color:var(--green)}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:190px;padding:18px}.wrap{width:94%}}@media(max-width:380px){.fantasy-tabs button{font-size:10px}.fantasy-grid{grid-template-columns:1fr 48px 1fr}}
 </style></head><body>
 <nav class="bottom-nav">
@@ -260,9 +260,10 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
     const pageContent = document.getElementById("pageContent");
     if (!nav || !pageContent) return;
 
-    let navigating = false;
-    let activeController = null;
-    const prefetched = new Set();
+    // Keep the actual prefetched page response so a tap can reuse it.
+    // A Map stores in-flight requests as well as completed page HTML.
+    const pageRequests = new Map();
+    let navigationNumber = 0;
 
     function updateActiveNavigation(newDocument) {
         const newLinks = newDocument.querySelectorAll(".bottom-nav a");
@@ -289,73 +290,79 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
         });
     }
 
-    function prefetch(url) {
-        if (!url || prefetched.has(url)) return;
-        prefetched.add(url);
+    function loadPage(url) {
+        if (pageRequests.has(url)) return pageRequests.get(url);
 
-        fetch(url, {
+        const request = fetch(url, {
             method: "GET",
             credentials: "same-origin",
             headers: {"X-Requested-With": "XMLHttpRequest"}
-        }).catch(() => {
-            prefetched.delete(url);
+        }).then(async response => {
+            if (!response.ok) throw new Error("Page request failed: " + response.status);
+            return {
+                html: await response.text(),
+                finalUrl: response.url || url
+            };
+        }).catch(error => {
+            pageRequests.delete(url);
+            throw error;
         });
+
+        pageRequests.set(url, request);
+
+        // Keep the small cache bounded while preserving the newest requests.
+        if (pageRequests.size > 8) {
+            const oldestUrl = pageRequests.keys().next().value;
+            if (oldestUrl !== url) pageRequests.delete(oldestUrl);
+        }
+        return request;
+    }
+
+    function prefetch(url) {
+        if (!url || pageRequests.has(url)) return;
+        loadPage(url).catch(() => {});
     }
 
     async function navigate(url, addHistory) {
-        if (navigating) return;
-
         const target = new URL(url, window.location.href);
         if (target.origin !== window.location.origin) {
             window.location.href = target.href;
             return;
         }
 
-        navigating = true;
-        if (activeController) activeController.abort();
-        activeController = new AbortController();
+        // A newer tap wins. An earlier, slower response cannot replace it.
+        const thisNavigation = ++navigationNumber;
 
         try {
-            const response = await fetch(target.href, {
-                method: "GET",
-                credentials: "same-origin",
-                headers: {"X-Requested-With": "XMLHttpRequest"},
-                signal: activeController.signal
-            });
+            const loadedPage = await loadPage(target.href);
+            if (thisNavigation !== navigationNumber) return;
 
-            if (!response.ok) {
-                window.location.href = target.href;
-                return;
-            }
-
-            const html = await response.text();
-            const newDocument = new DOMParser().parseFromString(html, "text/html");
+            const newDocument = new DOMParser().parseFromString(loadedPage.html, "text/html");
             const newContent = newDocument.querySelector("#pageContent");
             const newNav = newDocument.querySelector(".bottom-nav");
 
             if (!newContent || !newNav) {
-                window.location.href = response.url || target.href;
+                window.location.href = target.href;
                 return;
             }
 
             pageContent.innerHTML = newContent.innerHTML;
+            pageContent.classList.remove("page-enter");
+            void pageContent.offsetWidth;
+            pageContent.classList.add("page-enter");
             updateActiveNavigation(newDocument);
             document.title = newDocument.title || "Football Hub";
 
-            const finalUrl = response.url || target.href;
             if (addHistory) {
-                window.history.pushState({footballHub: true}, "", finalUrl);
+                window.history.pushState({footballHub: true}, "", loadedPage.finalUrl);
             }
 
             window.scrollTo(0, 0);
             runPageScripts(pageContent);
         } catch (error) {
-            if (error.name !== "AbortError") {
+            if (thisNavigation === navigationNumber) {
                 window.location.href = target.href;
             }
-        } finally {
-            navigating = false;
-            activeController = null;
         }
     }
 
@@ -771,6 +778,7 @@ def delete_news(news_id):
     with get_db() as db: db.execute("DELETE FROM news WHERE id=%s",(news_id,))
     flash("News article deleted.","success"); return redirect(url_for("admin"))
 
+
 @app.route("/register",methods=["GET","POST"])
 def register():
     if session.get("user_id"):
@@ -805,58 +813,4 @@ def register():
                 return redirect(url_for("home"))
             except psycopg2.IntegrityError:
                 flash("That username or email is already registered.", "error")
-    content = """<section class="panel auth"><h2>Create your account</h2><form method="post" id="registerForm"><label>Username</label><input name="username" required minlength="3" maxlength="30" autocomplete="username"><label>Email address</label><input type="email" name="email" required autocomplete="email"><label>Password</label><input id="newPassword" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="password-meter"><span id="passwordBar"></span></div><p class="password-hint" id="passwordHint">Use at least 8 characters, including letters and numbers.</p><button type="submit">Create account</button></form><p class="small">Already registered? <a href="{{ url_for('login') }}">Sign in</a></p></section>
-    <script>(function(){const input=document.getElementById('newPassword'),bar=document.getElementById('passwordBar'),hint=document.getElementById('passwordHint'),form=document.getElementById('registerForm');if(!input)return;function check(){const v=input.value, length=v.length>=8, letters=/[A-Za-z]/.test(v), numbers=/[0-9]/.test(v), strong=length&&letters&&numbers, extra=strong&&v.length>=12&&/[^A-Za-z0-9]/.test(v);bar.style.width=(length?40:Math.min(35,v.length*4))+(letters&&numbers?60:0)+'%';bar.style.background=extra?'#20b978':strong?'#78c96b':'#d45c63';hint.textContent=strong?(extra?'Strong password.':'Good password.'):'Password needs '+(!length?'at least 8 characters':'')+(!length&&(!letters||!numbers)?', ':'')+(!letters?'letters':'')+(!letters&&!numbers?', ':'')+(!numbers?'numbers':'')+'.';return strong;}input.addEventListener('input',check);form.addEventListener('submit',e=>{if(!check()){e.preventDefault();hint.textContent='Please meet all password requirements before creating your account.';}});})();</script>"""
-    return page("Create account", content)
-
-
-@app.route("/login",methods=["GET","POST"])
-def login():
-    if request.method=="POST":
-        username=request.form.get("username","").strip(); password=request.form.get("password","")
-        with get_db() as db:
-            user=db.execute("SELECT * FROM users WHERE username=%s",(username,)).fetchone()
-            valid_login = bool(user and check_password_hash(user["password_hash"], password))
-            if valid_login:
-                first_login = user["last_login_at"] is None
-                db.execute("UPDATE users SET last_login_at=NOW() WHERE id=%s", (user["id"],))
-            else:
-                first_login = False
-        if valid_login:
-            invite=session.get("pending_invite_code")
-            session.clear(); session.permanent=True
-            session["user_id"]=user["id"]; session["username"]=user["username"]; session["role"]=user["role"]
-            flash(("Welcome" if first_login else "Welcome back")+f", {user['username']}!","success")
-            if invite: return redirect(url_for("join_league",invite_code=invite))
-            target=request.args.get("next","")
-            if target.startswith("/") and not target.startswith("//"): return redirect(target)
-            return redirect(url_for("home"))
-        flash("Incorrect username or password.","error")
-    content="""<section class="panel auth"><h2>Log in</h2><form method="post"><label>Username</label><input name="username" required><label>Password</label><input type="password" name="password" required><button>Log in</button></form><p>New here? <a href="{{ url_for('register') }}">Create an account</a></p></section>"""
-    return page("Login",content)
-
-
-@app.route("/logout",methods=["POST"])
-def logout():
-    session.clear(); flash("You have logged out.","success"); return redirect(url_for("home"))
-
-
-@app.route("/delete/<int:match_id>",methods=["POST"])
-@admin_required
-def delete_match(match_id):
-    with get_db() as db: db.execute("DELETE FROM matches WHERE id=%s",(match_id,))
-    flash("Manual match result deleted.","success"); return redirect(url_for("admin"))
-
-
-@app.errorhandler(403)
-def forbidden(_error):
-    return page("Access denied","<section class='panel'><h2>403 — Access denied</h2><p>Your account cannot access this page.</p><a class='btn' href='/'>Back to home</a></section>"),403
-
-
-@app.errorhandler(404)
-def not_found(_error):
-    return page("Not found","<section class='panel'><h2>404 — Page not found</h2><a class='btn' href='/'>Back to home</a></section>"),404
-
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0",port=int(os.environ.get("PORT",10000)))
+    content = """<section class="panel auth"><h2>Create your account</h2><form method="post" id="registerForm"><label>Username</label><input name="username" required minlength="3" maxlength="30" autocomplete="username"><label>Email address</label><input type="email" name="email" required autocomplete="email"><label>Password</label><input id="newPassword" type="password" name="password" required minlength="8" autocomplete="new-password"><div class="password-meter"><span id="passwordBar"></span></div><p class="password-hin
