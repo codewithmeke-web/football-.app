@@ -10,7 +10,7 @@ from threading import Lock, Thread
 import psycopg2
 import requests
 from psycopg2.extras import DictCursor
-from flask import Flask, request, redirect, url_for, session, flash, render_template_string, abort, jsonify
+from flask import Flask, request, redirect, url_for, session, flash, render_template_string, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 
 # Football Hub — Flask application
@@ -92,43 +92,6 @@ def init_db():
             user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY(league_id,user_id))""")
-        # Additive migrations: preserve all existing users, leagues and predictions.
-        db.execute("ALTER TABLE predictions ADD COLUMN IF NOT EXISTS matchday INTEGER")
-        db.execute("""CREATE TABLE IF NOT EXISTS h2h_leagues (
-            id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL,
-            owner_id BIGINT NOT NULL REFERENCES users(id),
-            invite_code TEXT UNIQUE NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS h2h_members (
-            h2h_league_id BIGINT NOT NULL REFERENCES h2h_leagues(id) ON DELETE CASCADE,
-            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY(h2h_league_id,user_id))""")
-        db.execute("""CREATE TABLE IF NOT EXISTS h2h_results (
-            id BIGSERIAL PRIMARY KEY,
-            h2h_league_id BIGINT NOT NULL REFERENCES h2h_leagues(id) ON DELETE CASCADE,
-            matchday INTEGER NOT NULL,
-            player_a BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            player_b BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            correct_a INTEGER NOT NULL DEFAULT 0, correct_b INTEGER NOT NULL DEFAULT 0,
-            points_a INTEGER NOT NULL DEFAULT 0, points_b INTEGER NOT NULL DEFAULT 0,
-            UNIQUE(h2h_league_id,matchday,player_a,player_b))""")
-        db.execute("""CREATE TABLE IF NOT EXISTS h2h_cups (
-            id BIGSERIAL PRIMARY KEY,
-            h2h_league_id BIGINT NOT NULL REFERENCES h2h_leagues(id) ON DELETE CASCADE,
-            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            season_label TEXT NOT NULL, awarded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE(h2h_league_id,season_label))""")
-        db.execute("""CREATE TABLE IF NOT EXISTS h2h_messages (
-            id BIGSERIAL PRIMARY KEY,
-            h2h_league_id BIGINT NOT NULL REFERENCES h2h_leagues(id) ON DELETE CASCADE,
-            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            message TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS league_messages (
-            id BIGSERIAL PRIMARY KEY,
-            league_id BIGINT NOT NULL REFERENCES leagues(id) ON DELETE CASCADE,
-            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            message TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
         db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ")
         admin_username = os.environ.get("ADMIN_USERNAME", "").strip()
         admin_password = os.environ.get("ADMIN_PASSWORD", "")
@@ -238,16 +201,15 @@ def sync_prediction_scores(matches):
         if home is None or away is None:
             continue
         actual = "DRAW" if home == away else ("HOME" if home > away else "AWAY")
-        finished.append((actual, int(match["id"]), int(match.get("matchday") or 0)))
+        finished.append((actual, int(match["id"])))
     if not finished:
         return
     with get_db() as db:
-        for actual, match_id, matchday in finished:
-            db.execute("""UPDATE predictions SET points=CASE WHEN pick=%s THEN 3 ELSE 0 END,
-                         matchday=CASE WHEN matchday IS NULL OR matchday=0 THEN %s ELSE matchday END
-                         WHERE match_id=%s AND (points IS DISTINCT FROM CASE WHEN pick=%s THEN 3 ELSE 0 END
-                         OR matchday IS NULL OR matchday=0)""",
-                       (actual, matchday, match_id, actual))
+        for actual, match_id in finished:
+            db.execute("""UPDATE predictions SET points=CASE WHEN pick=%s THEN 3 ELSE 0 END
+                         WHERE match_id=%s AND points IS DISTINCT FROM
+                         CASE WHEN pick=%s THEN 3 ELSE 0 END""",
+                       (actual, match_id, actual))
 
 
 def get_fixtures():
@@ -260,83 +222,17 @@ def get_fixtures():
     if matches and now - _scores_sync_time >= 60:
         try:
             sync_prediction_scores(matches)
-            try:
-                sync_h2h_results(matches)
-            except Exception as h2h_exc:
-                app.logger.exception("Head-to-Head sync failed: %s", h2h_exc)
             _scores_sync_time = now
         except Exception as exc:
             app.logger.exception("Prediction score sync failed: %s", exc)
     return matches, error
 
 
-def sync_h2h_results(matches):
-    """Create one head-to-head result for every pair after a whole PL gameweek finishes."""
-    by_week={}
-    for match in matches:
-        week=match.get("matchday")
-        if week is not None:
-            by_week.setdefault(int(week),[]).append(match)
-    with get_db() as db:
-        competitions=db.execute("SELECT id FROM h2h_leagues").fetchall()
-        for week,week_matches in by_week.items():
-            if not week_matches or any(m.get("status")!="FINISHED" for m in week_matches):
-                continue
-            for comp in competitions:
-                members=db.execute("SELECT user_id FROM h2h_members WHERE h2h_league_id=%s ORDER BY user_id",(comp["id"],)).fetchall()
-                ids=[int(m["user_id"]) for m in members]
-                if len(ids)<2: continue
-                counts=db.execute("""SELECT user_id,COUNT(*) FILTER(WHERE points=3) AS correct,
-                    COUNT(*) FILTER(WHERE points IS NOT NULL) AS completed FROM predictions
-                    WHERE user_id=ANY(%s) AND matchday=%s GROUP BY user_id""",(ids,week)).fetchall()
-                stats={int(r["user_id"]):(int(r["correct"] or 0),int(r["completed"] or 0)) for r in counts}
-                for i,a in enumerate(ids):
-                    for b in ids[i+1:]:
-                        ca,done_a=stats.get(a,(0,0)); cb,done_b=stats.get(b,(0,0))
-                        if done_a!=len(week_matches) or done_b!=len(week_matches): continue
-                        if ca>cb: pa,pb=3,0
-                        elif ca<cb: pa,pb=0,3
-                        else: pa,pb=1,1
-                        db.execute("""INSERT INTO h2h_results(h2h_league_id,matchday,player_a,player_b,correct_a,correct_b,points_a,points_b)
-                            VALUES(%s,%s,%s,%s,%s,%s,%s,%s)
-                            ON CONFLICT(h2h_league_id,matchday,player_a,player_b) DO UPDATE SET
-                            correct_a=EXCLUDED.correct_a,correct_b=EXCLUDED.correct_b,
-                            points_a=EXCLUDED.points_a,points_b=EXCLUDED.points_b""",
-                            (comp["id"],week,a,b,ca,cb,pa,pb))
-
-
-def award_h2h_cups_if_season_ended():
-    season_data,_=football_api("/competitions/PL")
-    season=(season_data or {}).get("currentSeason") or {}
-    end_date=season.get("endDate")
-    start_date=season.get("startDate") or str(datetime.now(timezone.utc).year)
-    if not end_date or datetime.now(timezone.utc).date().isoformat()<end_date:
-        return
-    label=start_date[:4]+"/"+str(int(start_date[:4])+1) if len(start_date)>=4 and start_date[:4].isdigit() else start_date
-    with get_db() as db:
-        competitions=db.execute("SELECT id FROM h2h_leagues").fetchall()
-        for comp in competitions:
-            cid=comp["id"]
-            played=db.execute("SELECT COUNT(*) FROM h2h_results WHERE h2h_league_id=%s",(cid,)).fetchone()[0]
-            if not played: continue
-            winner=db.execute("""SELECT u.id FROM h2h_members hm JOIN users u ON u.id=hm.user_id
-                LEFT JOIN (SELECT user_id,SUM(points) AS pts FROM (
-                    SELECT player_a AS user_id,points_a AS points FROM h2h_results WHERE h2h_league_id=%s
-                    UNION ALL SELECT player_b AS user_id,points_b AS points FROM h2h_results WHERE h2h_league_id=%s
-                ) z GROUP BY user_id) scores ON scores.user_id=u.id
-                WHERE hm.h2h_league_id=%s ORDER BY COALESCE(scores.pts,0) DESC,u.username LIMIT 1""",
-                (cid,cid,cid)).fetchone()
-            if winner:
-                db.execute("INSERT INTO h2h_cups(h2h_league_id,user_id,season_label) VALUES(%s,%s,%s) ON CONFLICT(h2h_league_id,season_label) DO NOTHING",
-                           (cid,winner["id"],label))
-
-
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }} | Football Hub</title>
 <style>
 :root{--bg:#071522;--panel:#10283a;--line:#203e53;--green:#20b978;--muted:#a9bdcb}
-*{box-sizing:border-box}html{min-height:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{padding-bottom:22px;min-height:calc(100vh - 100px)}#pageContent.page-enter{animation:pageEnter .16s ease-out}@keyframes pageEnter{from{opacity:.88;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
-.wrap{width:min(1150px,94%);margin:22px auto}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;margin:16px 0}
+*{box-sizing:border-box}html{height:100%;overflow:hidden;overscroll-behavior-x:none}body{margin:0;height:100%;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding:0;overflow:hidden;overscroll-behavior:none;touch-action:pan-y}.wrap{width:min(1150px,94%);height:calc(100vh - 60px);height:calc(100dvh - 60px - env(safe-area-inset-bottom));margin:0 auto;padding:12px 0 10px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-gutter:stable}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;margin:16px 0}
 h2{font-size:20px;margin:0 0 14px}h3{margin:8px 0}a{color:#65dca5}input,select,textarea{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #35536a;border-radius:9px;background:#071a29;color:white}
 textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display:inline-block;border:0;border-radius:9px;padding:11px 15px;background:var(--green);color:#041b13;font-weight:800;text-decoration:none;cursor:pointer}
 .secondary{background:#29465b;color:#fff}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:9px 7px;border-bottom:1px solid #294457;white-space:nowrap}th{color:#9fb5c5;font-size:11px;text-transform:uppercase}
@@ -344,18 +240,17 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 .score,td strong{color:#43df98}.small,.muted{font-size:12px;color:var(--muted)}.tag{display:inline-block;padding:5px 8px;border-radius:20px;background:#193d50;color:#bcebd4;font-size:11px}
 .flash{padding:12px;border-radius:9px;margin:12px 0;background:#23445a}.flash.success{background:#164c39}.flash.warning{background:#604a1e}.flash.error{background:#612d35}.auth{max-width:460px;margin:35px auto}
 .hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.home-upcoming-scroll{max-height:390px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}.home-table-wrap{overflow-x:auto}.home-table{font-size:13px}.home-table th,.home-table td{padding:9px 8px}.home-table th:first-child,.home-table td:first-child{width:34px}.home-table th:last-child,.home-table td:last-child{text-align:right;width:48px}.home-club{font-weight:700;color:#f4f7fb}.password-meter{height:7px;background:#29465b;border-radius:8px;overflow:hidden;margin:5px 0 8px}.password-meter span{display:block;height:100%;width:0;background:#d45c63;transition:width .2s,background .2s}.password-hint{font-size:12px;color:var(--muted);margin:4px 0 12px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
-.bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom));touch-action:manipulation;transform:translateZ(0);will-change:transform}.bottom-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
-.matches-phone{max-width:500px;margin:auto;min-width:0}.day-heading{margin:18px 2px 8px;padding:8px 10px;border-left:3px solid var(--green);background:#10283a;border-radius:0 8px 8px 0;font-size:13px;font-weight:800;color:#dce8f1}.match-row{min-width:0}.match-team{min-width:0;overflow-wrap:anywhere}.match-centre{min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}.match-centre strong{font-size:16px;line-height:1.1}.match-time{font-size:11px;color:var(--muted);white-space:nowrap}.match-state{font-size:10px;font-weight:800;color:var(--green);letter-spacing:.4px}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-snap-stop:always;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;scroll-snap-align:start;min-height:1px}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-match-scroll{max-height:calc(100dvh - 270px);min-height:220px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:0 3px 8px;scrollbar-width:thin}.fantasy-match-scroll form{padding-bottom:8px}.fantasy-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px;text-align:center;font-size:12px;font-weight:800}.percent-track{height:6px;display:flex;overflow:hidden;border-radius:10px;background:#29465b;margin-top:7px}.percent-track span{display:block;height:100%}.percent-track .home-share{background:#20b978}.percent-track .draw-share{background:#e1b64b}.percent-track .away-share{background:#5a9de0}.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.radio-grid label{text-align:center;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 2px;border:1px solid #35536a;border-radius:8px;font-size:11px}.radio-grid input{width:auto;margin:0;accent-color:var(--green)}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
-.league-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.league-tabs .tab{padding:12px 3px;text-align:center;text-decoration:none;font-weight:800;font-size:13px}.league-section-title{color:#9fc8ff;font-size:22px}.ffhub-title{font-size:34px!important;letter-spacing:3px;font-weight:900!important;color:#9fc8ff}.chat-scroll{max-height:280px;overflow-y:auto;overscroll-behavior:contain}.league-tabs+.panel{margin-top:12px}.bottom-nav{bottom:0}.ad-banner-slot{display:none;position:fixed;left:0;right:0;bottom:0;z-index:9998;min-height:90px;background:#fff;color:#222;align-items:center;justify-content:center;text-align:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #ddd}.ad-banner-slot ins{display:block;width:100%;min-height:70px}.has-bottom-ad body{padding-bottom:190px}.has-bottom-ad .bottom-nav{bottom:90px}.has-bottom-ad .ad-banner-slot{display:flex}.has-bottom-ad .wrap{padding-bottom:12px}
+.bottom-nav{position:fixed;bottom:0;left:0;width:100%;height:calc(60px + env(safe-area-inset-bottom));z-index:9999;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#0c2031;border-top:1px solid var(--line);padding:6px 4% calc(6px + env(safe-area-inset-bottom));touch-action:manipulation;transform:translateZ(0);will-change:transform}.bottom-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
+.matches-phone{max-width:500px;margin:auto;min-width:0}.day-heading{margin:18px 2px 8px;padding:8px 10px;border-left:3px solid var(--green);background:#10283a;border-radius:0 8px 8px 0;font-size:13px;font-weight:800;color:#dce8f1}.match-row{min-width:0}.match-team{min-width:0;overflow-wrap:anywhere}.match-centre{min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}.match-centre strong{font-size:16px;line-height:1.1}.match-time{font-size:11px;color:var(--muted);white-space:nowrap}.match-state{font-size:10px;font-weight:800;color:var(--green);letter-spacing:.4px}.tabs{position:sticky;top:0;z-index:80;display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:0 0 12px;padding:8px 0;background:var(--bg)}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent}.slider{display:flex;width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;scroll-snap-align:start;min-height:1px}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold}.match-team:last-child{text-align:right}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0}.fantasy-tabs{position:sticky;top:0;z-index:80;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:8px 0;background:var(--bg)}.fantasy-tabs button{font-size:11px;padding:11px 3px}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}.fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px;text-align:center;font-size:12px;font-weight:800}.percent-track{height:6px;display:flex;overflow:hidden;border-radius:10px;background:#29465b;margin-top:7px}.percent-track span{display:block;height:100%}.percent-track .home-share{background:#20b978}.percent-track .draw-share{background:#e1b64b}.percent-track .away-share{background:#5a9de0}.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.radio-grid label{text-align:center;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 2px;border:1px solid #35536a;border-radius:8px;font-size:11px}.radio-grid input{width:auto;margin:0;accent-color:var(--green)}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:190px;padding:18px}.wrap{width:94%}}@media(max-width:380px){.fantasy-tabs button{font-size:10px}.fantasy-grid{grid-template-columns:1fr 48px 1fr}}
 </style></head><body>
 <nav class="bottom-nav">
 <a href="{{ url_for('home') }}" class="{% if request.endpoint=='home' %}active{% endif %}"><span class="nav-icon">⌂</span>Home</a>
 <a href="{{ url_for('fixtures') }}" class="{% if request.endpoint in ('fixtures','match_detail') %}active{% endif %}"><span class="nav-icon">⚽</span>Matches</a>
 <a href="{{ url_for('predictions') }}" class="{% if request.endpoint=='predictions' %}active{% endif %}"><span class="nav-icon">🏆</span>Fantasy</a>
-<a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league','h2h_detail','join_h2h') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
+<a href="{{ url_for('leagues') }}" class="{% if request.endpoint in ('leagues','league_detail','join_league') %}active{% endif %}"><span class="nav-icon">👥</span>League</a>
 <a href="{{ url_for('settings') }}" class="{% if request.endpoint in ('settings','profile') %}active{% endif %}"><span class="nav-icon">⚙️</span>Settings</a></nav>
-{% if adsense_client and adsense_slot %}<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ adsense_client }}" crossorigin="anonymous"></script><div class="ad-banner-slot"><ins class="adsbygoogle" style="display:block" data-ad-client="{{ adsense_client }}" data-ad-slot="{{ adsense_slot }}" data-ad-format="horizontal" data-full-width-responsive="true"></ins></div><script>(window.adsbygoogle=window.adsbygoogle||[]).push({});document.documentElement.classList.add('has-bottom-ad');</script>{% endif %}<div class="wrap" id="pageContent">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
+<div class="wrap" id="pageContent">{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{{ content|safe }}</div>
 <script>
 (function () {
     "use strict";
@@ -364,10 +259,9 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
     const pageContent = document.getElementById("pageContent");
     if (!nav || !pageContent) return;
 
-    // Keep the actual prefetched page response so a tap can reuse it.
-    // A Map stores in-flight requests as well as completed page HTML.
-    const pageRequests = new Map();
-    let navigationNumber = 0;
+    let navigating = false;
+    let activeController = null;
+    const prefetched = new Set();
 
     function updateActiveNavigation(newDocument) {
         const newLinks = newDocument.querySelectorAll(".bottom-nav a");
@@ -394,79 +288,73 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
         });
     }
 
-    function loadPage(url) {
-        if (pageRequests.has(url)) return pageRequests.get(url);
+    function prefetch(url) {
+        if (!url || prefetched.has(url)) return;
+        prefetched.add(url);
 
-        const request = fetch(url, {
+        fetch(url, {
             method: "GET",
             credentials: "same-origin",
             headers: {"X-Requested-With": "XMLHttpRequest"}
-        }).then(async response => {
-            if (!response.ok) throw new Error("Page request failed: " + response.status);
-            return {
-                html: await response.text(),
-                finalUrl: response.url || url
-            };
-        }).catch(error => {
-            pageRequests.delete(url);
-            throw error;
+        }).catch(() => {
+            prefetched.delete(url);
         });
-
-        pageRequests.set(url, request);
-
-        // Keep the small cache bounded while preserving the newest requests.
-        if (pageRequests.size > 8) {
-            const oldestUrl = pageRequests.keys().next().value;
-            if (oldestUrl !== url) pageRequests.delete(oldestUrl);
-        }
-        return request;
-    }
-
-    function prefetch(url) {
-        if (!url || pageRequests.has(url)) return;
-        loadPage(url).catch(() => {});
     }
 
     async function navigate(url, addHistory) {
+        if (navigating) return;
+
         const target = new URL(url, window.location.href);
         if (target.origin !== window.location.origin) {
             window.location.href = target.href;
             return;
         }
 
-        // A newer tap wins. An earlier, slower response cannot replace it.
-        const thisNavigation = ++navigationNumber;
+        navigating = true;
+        if (activeController) activeController.abort();
+        activeController = new AbortController();
 
         try {
-            const loadedPage = await loadPage(target.href);
-            if (thisNavigation !== navigationNumber) return;
+            const response = await fetch(target.href, {
+                method: "GET",
+                credentials: "same-origin",
+                headers: {"X-Requested-With": "XMLHttpRequest"},
+                signal: activeController.signal
+            });
 
-            const newDocument = new DOMParser().parseFromString(loadedPage.html, "text/html");
-            const newContent = newDocument.querySelector("#pageContent");
-            const newNav = newDocument.querySelector(".bottom-nav");
-
-            if (!newContent || !newNav) {
+            if (!response.ok) {
                 window.location.href = target.href;
                 return;
             }
 
+            const html = await response.text();
+            const newDocument = new DOMParser().parseFromString(html, "text/html");
+            const newContent = newDocument.querySelector("#pageContent");
+            const newNav = newDocument.querySelector(".bottom-nav");
+
+            if (!newContent || !newNav) {
+                window.location.href = response.url || target.href;
+                return;
+            }
+
             pageContent.innerHTML = newContent.innerHTML;
-            pageContent.classList.remove("page-enter");
-            void pageContent.offsetWidth;
-            pageContent.classList.add("page-enter");
             updateActiveNavigation(newDocument);
             document.title = newDocument.title || "Football Hub";
 
+            const finalUrl = response.url || target.href;
             if (addHistory) {
-                window.history.pushState({footballHub: true}, "", loadedPage.finalUrl);
+                window.history.pushState({footballHub: true}, "", finalUrl);
             }
 
-            window.scrollTo(0, 0);
+            pageContent.scrollTop = 0;
             runPageScripts(pageContent);
         } catch (error) {
-            if (thisNavigation === navigationNumber) {
+            if (error.name !== "AbortError") {
                 window.location.href = target.href;
             }
+        } finally {
+            navigating = false;
+            activeController = null;
         }
     }
 
@@ -505,9 +393,7 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 
 
 def page(title, content, **context):
-    context.setdefault("adsense_client", os.environ.get("ADSENSE_CLIENT", "").strip())
-    context.setdefault("adsense_slot", os.environ.get("ADSENSE_SLOT", "").strip())
-    return render_template_string(PAGE, title=title, content=render_template_string(content, **context), **context)
+    return render_template_string(PAGE, title=title, content=render_template_string(content, **context))
 
 
 def get_standings():
@@ -667,30 +553,6 @@ def predictions():
     next_week=weeks[idx+1] if 0<=idx<len(weeks)-1 else None
     week_matches=[m for m in future if m.get("matchday")==selected][:10] if selected is not None else future[:10]
     user_id=session["user_id"]
-    if request.method=="POST" and request.is_json:
-        data=request.get_json(silent=True) or {}
-        try:
-            mid=int(data.get("match_id"))
-        except (TypeError,ValueError):
-            return jsonify(success=False,message="Invalid match."),400
-        pick=data.get("pick")
-        if pick not in ("HOME","DRAW","AWAY"):
-            return jsonify(success=False,message="Choose a valid prediction."),400
-        live_match=next((m for m in future if int(m.get("id",0))==mid),None)
-        if not live_match:
-            return jsonify(success=False,message="This match is no longer available for predictions."),409
-        kickoff=datetime.fromisoformat(live_match["utcDate"].replace("Z","+00:00"))
-        if kickoff<=datetime.now(timezone.utc):
-            return jsonify(success=False,message="Predictions are closed for this match."),409
-        with get_db() as db:
-            saved=db.execute("""INSERT INTO predictions(user_id,match_id,home_team,away_team,kickoff,pick,points,matchday)
-                VALUES(%s,%s,%s,%s,%s,%s,NULL,%s)
-                ON CONFLICT(user_id,match_id) DO UPDATE SET pick=EXCLUDED.pick
-                WHERE predictions.points IS NULL RETURNING id""",
-                (user_id,mid,live_match["homeTeam"]["name"],live_match["awayTeam"]["name"],live_match["utcDate"],pick,int(live_match.get("matchday") or 0))).fetchone()
-        if not saved:
-            return jsonify(success=False,message="This prediction is locked because the match has already been scored."),409
-        return jsonify(success=True,message="Prediction saved!")
     if request.method=="POST":
         picks={}
         for m in week_matches:
@@ -706,11 +568,11 @@ def predictions():
                 mid=int(m["id"]); live=current_by_id.get(mid)
                 if not live or live.get("status") not in ("SCHEDULED","TIMED") or datetime.fromisoformat(live["utcDate"].replace("Z","+00:00"))<=datetime.now(timezone.utc):
                     continue
-                db.execute("""INSERT INTO predictions(user_id,match_id,home_team,away_team,kickoff,pick,points,matchday)
-                    VALUES(%s,%s,%s,%s,%s,%s,NULL,%s)
+                db.execute("""INSERT INTO predictions(user_id,match_id,home_team,away_team,kickoff,pick,points)
+                    VALUES(%s,%s,%s,%s,%s,%s,NULL)
                     ON CONFLICT(user_id,match_id) DO UPDATE SET pick=EXCLUDED.pick
                     WHERE predictions.points IS NULL""",
-                    (user_id,mid,m["homeTeam"]["name"],m["awayTeam"]["name"],m["utcDate"],picks[mid],int(m.get("matchday") or 0)))
+                    (user_id,mid,m["homeTeam"]["name"],m["awayTeam"]["name"],m["utcDate"],picks[mid]))
         flash("Your predictions have been saved. Predictions for matches that have started were not changed.","success")
         return redirect(url_for("predictions",gameweek=selected))
     with get_db() as db:
@@ -743,10 +605,10 @@ def predictions():
         fantasy_matches.append({"id":mid,"home":m["homeTeam"].get("shortName") or m["homeTeam"]["name"],"away":m["awayTeam"].get("shortName") or m["awayTeam"]["name"],"kickoff":m["utcDate"],"kickoff_local":kickoff_local,"pick":my_picks.get(mid),"percentages":pct,"has_community_picks":total>0})
     content="""<h2>🏆 Fantasy</h2><p class="small">Make predictions, earn points and compete with other players.</p><div class="fantasy-tabs"><button class="tab active" data-index="0" type="button">My Predictions</button><button class="tab" data-index="1" type="button">Games &amp; Points</button><button class="tab" data-index="2" type="button">🏆 FF Hub</button></div><div class="slider" id="fantasySlider">
     <section class="slide"><div class="week">{% if previous_week %}<a href="{{ url_for('predictions',gameweek=previous_week) }}">← Previous</a>{% else %}<span></span>{% endif %}<b>Gameweek {{ selected or 'Upcoming' }}</b>{% if next_week %}<a href="{{ url_for('predictions',gameweek=next_week) }}">Next →</a>{% else %}<span></span>{% endif %}</div><p class="small">Choose one outcome for every match. Community percentages show other players' picks.</p>{% if error %}<div class="flash warning">{{ error }}</div>{% endif %}
-    {% if fantasy_matches %}<div class="fantasy-match-scroll"><form method="post" id="predictionForm"><input type="hidden" name="gameweek" value="{{ selected or '' }}">{% for m in fantasy_matches %}<div class="fantasy-card" data-match-id="{{ m.id }}"><div class="small" style="text-align:center">{{ m.kickoff_local }}</div><div class="fantasy-grid"><b>{{ m.home }}</b><b>DRAW</b><b>{{ m.away }}</b></div><div class="percentages"><span>{{ m.percentages.HOME }}%</span><span>{{ m.percentages.DRAW }}%</span><span>{{ m.percentages.AWAY }}%</span></div><div class="percent-track"><span class="home-share" style="width:{{ m.percentages.HOME }}%"></span><span class="draw-share" style="width:{{ m.percentages.DRAW }}%"></span><span class="away-share" style="width:{{ m.percentages.AWAY }}%"></span></div><div class="radio-grid">{% for value in ['HOME','DRAW','AWAY'] %}<label title="{{ value }}"><input type="radio" name="pick_{{ m.id }}" value="{{ value }}" {% if m.pick==value %}checked{% endif %}>{% if value=='HOME' %}{{ m.home }}{% elif value=='AWAY' %}{{ m.away }}{% else %}Draw{% endif %}</label>{% endfor %}</div><div class="small prediction-save-status" aria-live="polite" style="min-height:16px;text-align:center">{% if m.pick %}Saved{% endif %}</div></div>{% endfor %}<p class="small" id="predictionSaveNotice" aria-live="polite" style="text-align:center;min-height:18px">Your choices save automatically when tapped.</p><noscript><button style="width:100%" type="submit">Save Predictions</button></noscript></form></div>{% else %}<p class="small">No upcoming matches are available for predictions.</p>{% endif %}</section>
+    {% if fantasy_matches %}<form method="post"><input type="hidden" name="gameweek" value="{{ selected or '' }}">{% for m in fantasy_matches %}<div class="fantasy-card"><div class="small" style="text-align:center">{{ m.kickoff_local }}</div><div class="fantasy-grid"><b>{{ m.home }}</b><b>DRAW</b><b>{{ m.away }}</b></div><div class="percentages"><span>{{ m.percentages.HOME }}%</span><span>{{ m.percentages.DRAW }}%</span><span>{{ m.percentages.AWAY }}%</span></div><div class="percent-track"><span class="home-share" style="width:{{ m.percentages.HOME }}%"></span><span class="draw-share" style="width:{{ m.percentages.DRAW }}%"></span><span class="away-share" style="width:{{ m.percentages.AWAY }}%"></span></div><div class="radio-grid">{% for value in ['HOME','DRAW','AWAY'] %}<label title="{{ value }}"><input type="radio" name="pick_{{ m.id }}" value="{{ value }}" required {% if m.pick==value %}checked{% endif %}>{% if value=='HOME' %}{{ m.home }}{% elif value=='AWAY' %}{{ m.away }}{% else %}Draw{% endif %}</label>{% endfor %}</div></div>{% endfor %}<button style="width:100%" type="submit">Confirm Your Predictions</button></form>{% else %}<p class="small">No upcoming matches are available for predictions.</p>{% endif %}</section>
     <section class="slide"><h3>Games &amp; Points</h3><p class="small">Your personal performance and prediction history.</p><div class="stats-grid">{% for value,label in [(stats.completed,'Games Played'),(stats.total_points,'Total Points'),(stats.wins,'Wins'),(stats.draws,'Draws'),(stats.losses,'Losses')] %}<div class="stat"><strong>{{ value }}</strong>{{ label }}</div>{% endfor %}</div><h3>My Prediction History</h3>{% for p in my_rows[:20] %}<div class="result"><span><b>{{ p.home_team }} vs {{ p.away_team }}</b><br><small class="small">{{ p.pick }}</small></span><b>{% if p.points is none %}Pending{% elif p.points==3 %}+3 pts{% else %}0 pts{% endif %}</b></div>{% else %}<p class="small">No predictions made yet.</p>{% endfor %}</section>
     <section class="slide"><h3>🏆 FF Hub</h3><p class="small">Compete with other Football Hub players and climb the rankings.</p><div style="overflow-x:auto"><table><tr><th>Rank</th><th>Player</th><th>Games</th><th>Wins</th><th>Draws</th><th>Losses</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>#{{ loop.index }}</td><td>{{ p.username }}</td><td>{{ p.games_played }}</td><td>{{ p.wins }}</td><td>{{ p.draws }}</td><td>{{ p.losses }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="7">No leaderboard entries yet.</td></tr>{% endfor %}</table></div></section></div>
-    <script>(function(){const s=document.getElementById('fantasySlider'),tabs=document.querySelectorAll('.fantasy-tabs .tab');if(!s)return;function active(i){tabs.forEach((t,n)=>t.classList.toggle('active',n===i));}tabs.forEach(t=>t.addEventListener('click',()=>{const i=+t.dataset.index;s.scrollTo({left:i*s.clientWidth,behavior:'smooth'});active(i);}));let timer;s.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>active(Math.max(0,Math.min(2,Math.round(s.scrollLeft/s.clientWidth)))),80);});const form=document.getElementById('predictionForm');if(form){form.addEventListener('change',async e=>{const radio=e.target;if(!radio.matches('input[type=radio]'))return;const card=radio.closest('.fantasy-card'),status=card.querySelector('.prediction-save-status'),notice=document.getElementById('predictionSaveNotice');card.querySelectorAll('input[type=radio]').forEach(x=>x.disabled=true);status.textContent='Saving…';notice.textContent='';try{const response=await fetch(window.location.pathname+window.location.search,{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},body:JSON.stringify({match_id:card.dataset.matchId,pick:radio.value})});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.message||'Could not save this prediction.');status.textContent='✓ Prediction saved!';notice.textContent='';}catch(error){status.textContent='Not saved';notice.textContent=error.message;radio.checked=false;}finally{card.querySelectorAll('input[type=radio]').forEach(x=>x.disabled=false);}});}})();</script>"""
+    <script>(function(){const s=document.getElementById('fantasySlider'),tabs=document.querySelectorAll('.fantasy-tabs .tab');if(!s)return;function active(i){tabs.forEach((t,n)=>t.classList.toggle('active',n===i));}tabs.forEach(t=>t.addEventListener('click',()=>{const i=+t.dataset.index;s.scrollTo({left:i*s.clientWidth,behavior:'smooth'});active(i);}));let timer;s.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>active(Math.max(0,Math.min(2,Math.round(s.scrollLeft/s.clientWidth)))),80);});})();</script>"""
     return page("Fantasy",content,error=error,fantasy_matches=fantasy_matches,selected=selected,previous_week=previous_week,next_week=next_week,stats=stats,my_rows=my_rows,leaderboard=leaderboard)
 
 
@@ -786,130 +648,35 @@ def unfollow(team_id):
 @app.route("/leagues",methods=["GET","POST"])
 @login_required
 def leagues():
-    try: award_h2h_cups_if_season_ended()
-    except Exception as exc: app.logger.exception("Cup award check failed: %s",exc)
-    tab=request.args.get("tab","leagues")
-    if tab not in ("leagues","head-to-head","cups"): tab="leagues"
     if request.method=="POST":
-        action=request.form.get("action","")
-        if action=="create-league":
-            name=request.form.get("name","").strip(); visibility=request.form.get("visibility","public")
-            if not 3<=len(name)<=40 or visibility not in ("public","private"):
-                flash("Use a league name of 3–40 characters and choose a valid league type.","error")
-            else:
-                code="L-"+secrets.token_hex(4).upper()
-                with get_db() as db:
-                    league=db.execute("INSERT INTO leagues(name,owner_id,visibility,invite_code) VALUES(%s,%s,%s,%s) RETURNING id",
-                                      (name,session["user_id"],visibility,code)).fetchone()
-                    db.execute("INSERT INTO league_members(league_id,user_id) VALUES(%s,%s) ON CONFLICT DO NOTHING",(league["id"],session["user_id"]))
-                flash(f"League created. Share this invite code: {code}","success")
-            return redirect(url_for("leagues",tab="leagues"))
-        if action=="create-h2h":
-            name=request.form.get("name","").strip()
-            if not 3<=len(name)<=40:
-                flash("Use a competition name of 3–40 characters.","error")
-            else:
-                code="H2H-"+secrets.token_hex(4).upper()
-                with get_db() as db:
-                    comp=db.execute("INSERT INTO h2h_leagues(name,owner_id,invite_code) VALUES(%s,%s,%s) RETURNING id",
-                                    (name,session["user_id"],code)).fetchone()
-                    db.execute("INSERT INTO h2h_members(h2h_league_id,user_id) VALUES(%s,%s)",(comp["id"],session["user_id"]))
-                flash(f"Head-to-Head competition created. Share this code: {code}","success")
-            return redirect(url_for("leagues",tab="head-to-head"))
-        if action=="search-code":
-            code=request.form.get("invite_code","").strip().upper()
-            if not code:
-                flash("Enter an invite code.","warning")
-                return redirect(url_for("leagues",tab=request.form.get("return_tab","leagues")))
-            with get_db() as db:
-                ordinary=db.execute("SELECT invite_code FROM leagues WHERE UPPER(invite_code)=%s",(code,)).fetchone()
-                h2h=db.execute("SELECT invite_code FROM h2h_leagues WHERE UPPER(invite_code)=%s",(code,)).fetchone()
-            if ordinary: return redirect(url_for("join_league",invite_code=ordinary["invite_code"]))
-            if h2h: return redirect(url_for("join_h2h",invite_code=h2h["invite_code"]))
-            flash("We couldn't find a competition with that code. Check it and try again.","error")
-            return redirect(url_for("leagues",tab=request.form.get("return_tab","leagues")))
+        name=request.form.get("name","").strip(); visibility=request.form.get("visibility","public")
+        if not 3<=len(name)<=40 or visibility not in ("public","private"):
+            flash("Use a league name of 3–40 characters and choose a valid league type.","error"); return redirect(url_for("leagues"))
+        code=secrets.token_urlsafe(8)
+        with get_db() as db:
+            league=db.execute("INSERT INTO leagues(name,owner_id,visibility,invite_code) VALUES(%s,%s,%s,%s) RETURNING id",(name,session["user_id"],visibility,code)).fetchone()
+            db.execute("INSERT INTO league_members(league_id,user_id) VALUES(%s,%s) ON CONFLICT DO NOTHING",(league["id"],session["user_id"]))
+        flash("Your league has been created!","success"); return redirect(url_for("league_detail",league_id=league["id"]))
     with get_db() as db:
-        mine=db.execute("""SELECT l.*,(SELECT COUNT(*) FROM league_members x WHERE x.league_id=l.id) AS member_count
-            FROM leagues l JOIN league_members lm ON lm.league_id=l.id WHERE lm.user_id=%s ORDER BY l.created_at DESC""",(session["user_id"],)).fetchall()
+        mine=db.execute("""SELECT l.*,(SELECT COUNT(*) FROM league_members x WHERE x.league_id=l.id) AS member_count,
+            (SELECT 1+COUNT(*) FROM league_members x LEFT JOIN predictions p ON p.user_id=x.user_id
+             WHERE x.league_id=l.id GROUP BY x.user_id
+             HAVING x.user_id=%s) AS my_rank
+            FROM leagues l JOIN league_members lm ON lm.league_id=l.id
+            WHERE lm.user_id=%s ORDER BY l.created_at DESC""",(session["user_id"],session["user_id"])).fetchall()
         public=db.execute("""SELECT l.*,(SELECT COUNT(*) FROM league_members x WHERE x.league_id=l.id) AS member_count
             FROM leagues l WHERE l.visibility='public' AND NOT EXISTS
-            (SELECT 1 FROM league_members x WHERE x.league_id=l.id AND x.user_id=%s) ORDER BY l.created_at DESC""",(session["user_id"],)).fetchall()
-        h2h_mine=db.execute("""SELECT h.*,(SELECT COUNT(*) FROM h2h_members m WHERE m.h2h_league_id=h.id) AS member_count
-            FROM h2h_leagues h JOIN h2h_members hm ON hm.h2h_league_id=h.id WHERE hm.user_id=%s ORDER BY h.created_at DESC""",(session["user_id"],)).fetchall()
-        ffhub_rows=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
-            COUNT(p.id) FILTER(WHERE p.points IS NOT NULL) AS games_played,
-            COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick IN ('HOME','AWAY')) AS wins,
-            COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick='DRAW') AS draws,
-            COUNT(p.id) FILTER(WHERE p.points=0) AS losses FROM users u LEFT JOIN predictions p ON p.user_id=u.id
-            GROUP BY u.id,u.username ORDER BY points DESC,wins DESC,draws DESC,u.username LIMIT 100""").fetchall()
-        cups=db.execute("""SELECT c.season_label,h.name AS competition,u.username,c.awarded_at
-            FROM h2h_cups c JOIN h2h_leagues h ON h.id=c.h2h_league_id JOIN users u ON u.id=c.user_id
-            WHERE c.user_id=%s ORDER BY c.awarded_at DESC""",(session["user_id"],)).fetchall()
-    content="""<div class='tabs league-tabs'><a class='tab {{ 'active' if tab=='leagues' else '' }}' href='{{ url_for('leagues',tab='leagues') }}'>Leagues</a><a class='tab {{ 'active' if tab=='head-to-head' else '' }}' href='{{ url_for('leagues',tab='head-to-head') }}'>Head-to-Head</a><a class='tab {{ 'active' if tab=='cups' else '' }}' href='{{ url_for('leagues',tab='cups') }}'>Cups</a></div>
-    {% if tab=='leagues' %}<section class='panel'><h2>Create a League</h2><form method='post'><input type='hidden' name='action' value='create-league'><label>League name</label><input name='name' minlength='3' maxlength='40' required><label>League type</label><select name='visibility'><option value='public'>Public league</option><option value='private'>Private league</option></select><button>+ Create League</button></form></section>
-    <section class='panel'><h2>Find a League</h2><form method='post'><input type='hidden' name='action' value='search-code'><input type='hidden' name='return_tab' value='leagues'><label>Enter league invite code</label><input name='invite_code' placeholder='Enter your friend's league code' autocomplete='off' required><button>Search Code</button></form></section>
-    <section class='panel'><h2 class='league-section-title'>Classic Leagues</h2>{% for l in mine %}<div class='result'><span><b>{{ l.name }}</b><br><small class='small'>{{ l.visibility|title }} · {{ l.member_count }} members · Code: <b>{{ l.invite_code }}</b></small></span><a class='btn' href='{{ url_for('league_detail',league_id=l.id) }}'>Open</a></div>{% else %}<p class='small'>You have not joined any leagues yet.</p>{% endfor %}</section>
-    <section class='panel'><h2 class='league-section-title'>General Leagues</h2>{% for l in public %}<div class='result'><span><b>{{ l.name }}</b><br><small class='small'>{{ l.member_count }} members</small></span><form method='post' action='{{ url_for('join_league',invite_code=l.invite_code) }}'><button>Join</button></form></div>{% else %}<p class='small'>No public leagues available.</p>{% endfor %}</section>
-    <section class='panel' id='ff-hub'><h2 class='ffhub-title'>🏆 FF HUB</h2><p class='small'>Global Football Hub rankings and prediction points.</p><div style='overflow-x:auto'><table><tr><th>Rank</th><th>Player</th><th>Games</th><th>Wins</th><th>Draws</th><th>Losses</th><th>Points</th></tr>{% for p in ffhub_rows %}<tr><td>#{{ loop.index }}</td><td>{{ p.username }}</td><td>{{ p.games_played }}</td><td>{{ p.wins }}</td><td>{{ p.draws }}</td><td>{{ p.losses }}</td><td><b>{{ p.points }}</b></td></tr>{% else %}<tr><td colspan='7'>No leaderboard entries yet.</td></tr>{% endfor %}</table></div></section>
-    {% elif tab=='head-to-head' %}<section class='panel'><h2>Head-to-Head Leagues</h2><p class='small'>Create a private competition and invite 2 or more players using its code. Every player faces every other player in each completed gameweek.</p><form method='post'><input type='hidden' name='action' value='create-h2h'><label>Competition name</label><input name='name' minlength='3' maxlength='40' required><button>+ Create Head-to-Head League</button></form></section><section class='panel'><h2>Find a Head-to-Head League</h2><form method='post'><input type='hidden' name='action' value='search-code'><input type='hidden' name='return_tab' value='head-to-head'><label>Enter Head-to-Head invite code</label><input name='invite_code' placeholder='Enter Head-to-Head code' autocomplete='off' required><button>Search Competition</button></form></section><section class='panel'><h2>My Head-to-Head Leagues</h2>{% for h in h2h_mine %}<div class='result'><span><b>{{ h.name }}</b><br><small class='small'>{{ h.member_count }} players · Code: <b>{{ h.invite_code }}</b></small></span><a class='btn' href='{{ url_for('h2h_detail',league_id=h.id) }}'>Open</a></div>{% else %}<p class='small'>No Head-to-Head leagues yet.</p>{% endfor %}</section>
-    {% else %}<section class='panel'><h2>🏆 My Cups</h2><h1>{{ cups|length }}</h1><p class='small'>Cups awarded for winning a Head-to-Head competition season.</p>{% for c in cups %}<div class='result'><span><b>{{ c.competition }}</b><br><small class='small'>{{ c.season_label }}</small></span><b>🏆 Cup</b></div>{% else %}<p class='small'>You have 0 cups so far. Win a Head-to-Head season to earn your first cup.</p>{% endfor %}</section>{% endif %}"""
-    return page("Leagues",content,tab=tab,mine=mine,public=public,h2h_mine=h2h_mine,ffhub_rows=ffhub_rows,cups=cups)
-
-
-@app.route("/h2h/join/<invite_code>",methods=["GET","POST"])
-def join_h2h(invite_code):
-    with get_db() as db: comp=db.execute("SELECT id,name,invite_code FROM h2h_leagues WHERE UPPER(invite_code)=UPPER(%s)",(invite_code,)).fetchone()
-    if not comp:
-        flash("This Head-to-Head invite code is invalid.","error"); return redirect(url_for("leagues",tab="head-to-head"))
-    if not session.get("user_id"):
-        session["pending_h2h_invite_code"]=comp["invite_code"]
-        flash("Log in or create an account to join this Head-to-Head league.","warning"); return redirect(url_for("login"))
-    if request.method=="POST":
-        with get_db() as db:
-            db.execute("INSERT INTO h2h_members(h2h_league_id,user_id) VALUES(%s,%s) ON CONFLICT DO NOTHING",(comp["id"],session["user_id"]))
-        session.pop("pending_h2h_invite_code",None); flash("You joined the Head-to-Head league!","success")
-        return redirect(url_for("h2h_detail",league_id=comp["id"]))
-    content="""<section class='panel auth'><h2>Join {{ comp.name }}</h2><p>This is a Head-to-Head competition. Your invite code has been recognised.</p><form method='post'><button>Join Head-to-Head League</button></form><a href='{{ url_for('leagues',tab='head-to-head') }}'>Cancel</a></section>"""
-    return page("Join Head-to-Head",content,comp=comp)
-
-
-@app.route("/h2h/<int:league_id>",methods=["GET","POST"])
-@login_required
-def h2h_detail(league_id):
-    current_matches,_=get_fixtures()
-    if current_matches:
-        try: sync_h2h_results(current_matches)
-        except Exception as exc: app.logger.exception("Head-to-Head result sync failed: %s",exc)
-    with get_db() as db:
-        comp=db.execute("SELECT * FROM h2h_leagues WHERE id=%s",(league_id,)).fetchone()
-        if not comp: abort(404)
-        member=db.execute("SELECT 1 FROM h2h_members WHERE h2h_league_id=%s AND user_id=%s",(league_id,session["user_id"])).fetchone()
-        if not member: abort(403)
-        if request.method=="POST":
-            message=request.form.get("message","").strip()
-            if message:
-                db.execute("INSERT INTO h2h_messages(h2h_league_id,user_id,message) VALUES(%s,%s,%s)",(league_id,session["user_id"],message[:500]))
-            return redirect(url_for("h2h_detail",league_id=league_id)+"#chat")
-        members=db.execute("""SELECT u.id,u.username,COALESCE(SUM(r.points_a) FILTER(WHERE r.player_a=u.id),0)+COALESCE(SUM(r.points_b) FILTER(WHERE r.player_b=u.id),0) AS h2h_points,
-            COALESCE(SUM(r.correct_a) FILTER(WHERE r.player_a=u.id),0)+COALESCE(SUM(r.correct_b) FILTER(WHERE r.player_b=u.id),0) AS correct
-            FROM h2h_members hm JOIN users u ON u.id=hm.user_id LEFT JOIN h2h_results r ON r.h2h_league_id=hm.h2h_league_id AND (r.player_a=u.id OR r.player_b=u.id)
-            WHERE hm.h2h_league_id=%s GROUP BY u.id,u.username ORDER BY h2h_points DESC,correct DESC,u.username""",(league_id,)).fetchall()
-        messages=db.execute("SELECT m.message,m.created_at,u.username FROM h2h_messages m JOIN users u ON u.id=m.user_id WHERE m.h2h_league_id=%s ORDER BY m.id DESC LIMIT 50",(league_id,)).fetchall()
-        results=db.execute("""SELECT r.*,a.username AS player_a_name,b.username AS player_b_name FROM h2h_results r
-            JOIN users a ON a.id=r.player_a JOIN users b ON b.id=r.player_b WHERE r.h2h_league_id=%s ORDER BY r.matchday DESC,r.id DESC LIMIT 100""",(league_id,)).fetchall()
-    pairings=[{"player_a":members[i]["username"],"player_b":members[j]["username"]}
-              for i in range(len(members)) for j in range(i+1,len(members))]
-    try: award_h2h_cups_if_season_ended()
-    except Exception as exc: app.logger.exception("Cup award check failed: %s",exc)
-    content="""<section class='panel'><h2>{{ comp.name }}</h2><p class='small'>Head-to-Head · {{ members|length }} players</p><label>Head-to-Head invite code</label><input value='{{ comp.invite_code }}' readonly onclick='this.select()'><p class='small'>Win = 3 points · Draw = 1 point each · Loss = 0 points. Every player faces every other player in each completed gameweek.</p></section><section class='panel'><h2>League Table</h2><div style='overflow-x:auto'><table><tr><th>Pos</th><th>Player</th><th>H2H points</th><th>Correct predictions</th></tr>{% for m in members %}<tr><td>{{ loop.index }}</td><td>{{ m.username }}</td><td><b>{{ m.h2h_points }}</b></td><td>{{ m.correct }}</td></tr>{% else %}<tr><td colspan='4'>Waiting for players.</td></tr>{% endfor %}</table></div></section><section class='panel'><h2>Round-robin Pairings</h2><p class='small'>Each player faces every other player. {{ pairings|length }} pairings per gameweek for {{ members|length }} players.</p>{% for p in pairings %}<div class='result'><span>{{ p.player_a }}</span><b>vs</b><span>{{ p.player_b }}</span></div>{% else %}<p class='small'>Invite at least one more player to create pairings.</p>{% endfor %}</section><section class='panel'><h2>Head-to-Head Results</h2>{% for r in results %}<div class='result'><span>{{ r.player_a_name }} vs {{ r.player_b_name }}<br><small class='small'>Gameweek {{ r.matchday }}</small></span><b>{{ r.correct_a }} – {{ r.correct_b }} · {{ r.points_a }}–{{ r.points_b }} pts</b></div>{% else %}<p class='small'>Results will appear after a gameweek is completed and predictions have been scored.</p>{% endfor %}</section><section class='panel' id='chat'><h2>League Chat</h2><div class='chat-scroll'>{% for m in messages|reverse %}<p><b>{{ m.username }}</b> <small class='small'>{{ m.created_at }}</small><br>{{ m.message }}</p>{% else %}<p class='small'>No messages yet. Start the conversation.</p>{% endfor %}</div><form method='post'><textarea name='message' maxlength='500' placeholder='Write a message to your league...' required></textarea><button>Send Message</button></form></section>"""
-    return page("Head-to-Head",content,comp=comp,members=members,messages=messages,results=results,pairings=pairings)
+            (SELECT 1 FROM league_members x WHERE x.league_id=l.id AND x.user_id=%s)
+            ORDER BY l.created_at DESC""",(session["user_id"],)).fetchall()
+    content="""<section class="panel"><h2>🏆 Create a League</h2><form method="post"><label>League name</label><input name="name" minlength="3" maxlength="40" required><label>League type</label><select name="visibility"><option value="public">Public league</option><option value="private">Private league</option></select><button>+ Create League</button></form></section><section class="panel"><h2>My Leagues</h2>{% for l in mine %}<div class="result"><span><b>{{ l.name }}</b><br><small class="small">{{ l.visibility|title }} · {{ l.member_count }} members</small></span><a class="btn" href="{{ url_for('league_detail',league_id=l.id) }}">Open</a></div>{% else %}<p class="small">You have not joined any leagues yet.</p>{% endfor %}</section><section class="panel"><h2>🌍 Discover Public Leagues</h2>{% for l in public %}<div class="result"><span><b>{{ l.name }}</b><br><small class="small">{{ l.member_count }} members</small></span><form method="post" action="{{ url_for('join_league',invite_code=l.invite_code) }}"><button>Join</button></form></div>{% else %}<p class="small">No public leagues available.</p>{% endfor %}</section><section class="panel"><h2>🏆 FF Hub</h2><p class="small">Your Football Hub community rankings and prediction points.</p><a class="btn" href="{{ url_for('predictions') }}">Open FF Hub</a></section>"""
+    return page("Leagues",content,mine=mine,public=public)
 
 
 @app.route("/league/join/<invite_code>",methods=["GET","POST"])
 def join_league(invite_code):
-    with get_db() as db: league=db.execute("SELECT id,name,visibility FROM leagues WHERE UPPER(invite_code)=UPPER(%s)",(invite_code,)).fetchone()
+    with get_db() as db: league=db.execute("SELECT id,name,visibility FROM leagues WHERE invite_code=%s",(invite_code,)).fetchone()
     if not league:
-        flash("This league invite code is invalid.","error"); return redirect(url_for("leagues" if session.get("user_id") else "login"))
+        flash("This league invitation link is invalid.","error"); return redirect(url_for("leagues" if session.get("user_id") else "login"))
     if not session.get("user_id"):
         session["pending_invite_code"]=invite_code
         flash(f"Log in or create an account to join {league['name']}.","warning")
@@ -923,7 +690,7 @@ def join_league(invite_code):
     return redirect(url_for("league_detail",league_id=league["id"]))
 
 
-@app.route("/league/<int:league_id>",methods=["GET","POST"])
+@app.route("/league/<int:league_id>")
 @login_required
 def league_detail(league_id):
     page_number=max(1,request.args.get("page",1,type=int)); offset=(page_number-1)*100
@@ -936,12 +703,6 @@ def league_detail(league_id):
         if not member:
             if league["visibility"]=="public": flash("Join this public league to view its details.","warning"); return redirect(url_for("leagues"))
             abort(403)
-        if request.method=="POST":
-            message=request.form.get("message","").strip()
-            if message:
-                db.execute("INSERT INTO league_messages(league_id,user_id,message) VALUES(%s,%s,%s)",(league_id,session["user_id"],message[:500]))
-            return redirect(url_for("league_detail",league_id=league_id)+"#league-chat")
-        chat_messages=db.execute("SELECT m.message,m.created_at,u.username FROM league_messages m JOIN users u ON u.id=m.user_id WHERE m.league_id=%s ORDER BY m.id DESC LIMIT 50",(league_id,)).fetchall()
         total=db.execute("SELECT COUNT(*) FROM league_members WHERE league_id=%s",(league_id,)).fetchone()[0]
         leaderboard=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
             COUNT(p.id) FILTER(WHERE p.points IS NOT NULL) AS predictions
@@ -956,8 +717,8 @@ def league_detail(league_id):
             WHERE lm.league_id=%s GROUP BY u.id,u.username
             ORDER BY points DESC,predictions DESC,u.username LIMIT 99""",(league_id,)).fetchall()
     invite_link=url_for("join_league",invite_code=league["invite_code"],_external=True)
-    content="""<section class="panel"><h2>🏆 {{ league.name }}</h2><p class="small">{{ league.visibility|title }} league · {{ total }} members · Created by {{ league.owner_name }}</p><label>Invite code</label><input value="{{ league.invite_code }}" readonly onclick="this.select()"><p class="small">Share this code with friends. They can enter it in the Find a League box.</p></section><section class="panel"><h2>FF Hub — League Members</h2><p class="small">Showing {{ members|length if show_all else [members|length,5]|min }} of up to 99 members</p>{% for p in (members if show_all else members[:5]) %}<div class="result"><span><b>#{{ loop.index }} {{ p.username }}</b><br><small class="small">{{ p.predictions }} completed predictions</small></span><b class="score">{{ p.points }} pts</b></div>{% else %}<p class="small">No members yet.</p>{% endfor %}{% if members|length>5 %}{% if show_all %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id) }}">Show top 5</a>{% else %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,members='all') }}">See All Members</a>{% endif %}{% endif %}</section><section class="panel"><p><a class="btn" href="{{ url_for('league_detail',league_id=league.id,tab='leaderboard') }}">Leaderboard</a> <a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,tab='my-predictions') }}">My Predictions</a></p>{% if tab=='leaderboard' %}<h2>League Leaderboard</h2><div style="overflow-x:auto"><table><tr><th>#</th><th>Player</th><th>Completed</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>{{ offset+loop.index }}</td><td>{{ p.username }}</td><td>{{ p.predictions }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="4">No members found.</td></tr>{% endfor %}</table></div><p>{% if page_number>1 %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,page=page_number-1) }}">Previous</a>{% endif %} <span class="small">Page {{ page_number }}</span> {% if offset+100<total %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,page=page_number+1) }}">Next</a>{% endif %}</p>{% else %}<h2>My Predictions</h2>{% for p in my_predictions %}<div class="result"><span>{{ p.home_team }} v {{ p.away_team }}</span><span class="tag">{{ p.pick }} · {{ p.points if p.points is not none else 'Pending' }}</span></div>{% else %}<p class="small">You have not made any predictions yet.</p>{% endfor %}{% endif %}</section><section class="panel" id="league-chat"><h2>League Chat</h2><div class="chat-scroll">{% for m in chat_messages|reverse %}<p><b>{{ m.username }}</b> <small class="small">{{ m.created_at }}</small><br>{{ m.message }}</p>{% else %}<p class="small">No messages yet. Start the conversation.</p>{% endfor %}</div><form method="post"><textarea name="message" maxlength="500" placeholder="Write a message to your league..." required></textarea><button>Send Message</button></form></section>"""
-    return page("League",content,league=league,total=total,leaderboard=leaderboard,my_predictions=my_predictions,members=members,chat_messages=chat_messages,show_all=show_all,invite_link=invite_link,tab=tab,page_number=page_number,offset=offset)
+    content="""<section class="panel"><h2>🏆 {{ league.name }}</h2><p class="small">{{ league.visibility|title }} league · {{ total }} members · Created by {{ league.owner_name }}</p><label>Invitation link</label><input value="{{ invite_link }}" readonly onclick="this.select()"><p class="small">Share this link. Recipients can log in or register before joining.</p></section><section class="panel"><h2>FF Hub — League Members</h2><p class="small">Showing {{ members|length if show_all else [members|length,5]|min }} of up to 99 members</p>{% for p in (members if show_all else members[:5]) %}<div class="result"><span><b>#{{ loop.index }} {{ p.username }}</b><br><small class="small">{{ p.predictions }} completed predictions</small></span><b class="score">{{ p.points }} pts</b></div>{% else %}<p class="small">No members yet.</p>{% endfor %}{% if members|length>5 %}{% if show_all %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id) }}">Show top 5</a>{% else %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,members='all') }}">See All Members</a>{% endif %}{% endif %}</section><section class="panel"><p><a class="btn" href="{{ url_for('league_detail',league_id=league.id,tab='leaderboard') }}">Leaderboard</a> <a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,tab='my-predictions') }}">My Predictions</a></p>{% if tab=='leaderboard' %}<h2>League Leaderboard</h2><div style="overflow-x:auto"><table><tr><th>#</th><th>Player</th><th>Completed</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>{{ offset+loop.index }}</td><td>{{ p.username }}</td><td>{{ p.predictions }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="4">No members found.</td></tr>{% endfor %}</table></div><p>{% if page_number>1 %}<a class="btn secondary" href="{{ url_for('league_detail',league_id=league.id,page=page_number-1) }}">Previous</a>{% endif %} <span class="small">Page {{ page_number }}</span> {% if offset+100<total %}<a class="btn" href="{{ url_for('league_detail',league_id=league.id,page=page_number+1) }}">Next</a>{% endif %}</p>{% else %}<h2>My Predictions</h2>{% for p in my_predictions %}<div class="result"><span>{{ p.home_team }} v {{ p.away_team }}</span><span class="tag">{{ p.pick }} · {{ p.points if p.points is not none else 'Pending' }}</span></div>{% else %}<p class="small">You have not made any predictions yet.</p>{% endfor %}{% endif %}</section>"""
+    return page("League",content,league=league,total=total,leaderboard=leaderboard,my_predictions=my_predictions,members=members,show_all=show_all,invite_link=invite_link,tab=tab,page_number=page_number,offset=offset)
 
 
 @app.route("/news")
@@ -1031,14 +792,11 @@ def register():
                                       (username, email, generate_password_hash(password))).fetchone()
                     db.execute("UPDATE users SET last_login_at=NOW() WHERE id=%s", (user["id"],))
                 invite = session.get("pending_invite_code")
-                h2h_invite = session.get("pending_h2h_invite_code")
                 session.clear()
                 session.permanent = True
                 session["user_id"] = user["id"]
                 session["username"] = user["username"]
                 session["role"] = user["role"]
-                if h2h_invite:
-                    return redirect(url_for("join_h2h", invite_code=h2h_invite))
                 if invite:
                     session["pending_invite_code"] = invite
                     flash(f"Welcome, {username}! Your account is ready. Continue to join your invited league.", "success")
@@ -1066,11 +824,9 @@ def login():
                 first_login = False
         if valid_login:
             invite=session.get("pending_invite_code")
-            h2h_invite=session.get("pending_h2h_invite_code")
             session.clear(); session.permanent=True
             session["user_id"]=user["id"]; session["username"]=user["username"]; session["role"]=user["role"]
             flash(("Welcome" if first_login else "Welcome back")+f", {user['username']}!","success")
-            if h2h_invite: return redirect(url_for("join_h2h",invite_code=h2h_invite))
             if invite: return redirect(url_for("join_league",invite_code=invite))
             target=request.args.get("next","")
             if target.startswith("/") and not target.startswith("//"): return redirect(target)
