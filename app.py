@@ -845,14 +845,87 @@ def leagues():
         cups=db.execute("""SELECT c.season_label,h.name AS competition,u.username,c.awarded_at
             FROM h2h_cups c JOIN h2h_leagues h ON h.id=c.h2h_league_id JOIN users u ON u.id=c.user_id
             WHERE c.user_id=%s ORDER BY c.awarded_at DESC""",(session["user_id"],)).fetchall()
-    content="""<div class='tabs league-tabs'><a class='tab {{ 'active' if tab=='leagues' else '' }}' href='{{ url_for('leagues',tab='leagues') }}'>Leagues</a><a class='tab {{ 'active' if tab=='head-to-head' else '' }}' href='{{ url_for('leagues',tab='head-to-head') }}'>Head-to-Head</a><a class='tab {{ 'active' if tab=='cups' else '' }}' href='{{ url_for('leagues',tab='cups') }}'>Cups</a></div>
-    {% if tab=='leagues' %}<section class='panel'><h2>Create a League</h2><form method='post'><input type='hidden' name='action' value='create-league'><label>League name</label><input name='name' minlength='3' maxlength='40' required><label>League type</label><select name='visibility'><option value='public'>Public league</option><option value='private'>Private league</option></select><button>+ Create League</button></form></section>
+content="""<div class='fantasy-tabs league-tabs' data-initial="{{ 0 if tab=='leagues' else 1 if tab=='head-to-head' else 2 }}">
+    <button class='tab active' data-index='0' type='button'>Leagues</button>
+    <button class='tab' data-index='1' type='button'>Head-to-Head</button>
+    <button class='tab' data-index='2' type='button'>Cups</button>
+    </div>
+
+    <div class='slider' id='leagueSlider'>
+
+    <section class='slide'>
+    <section class='panel'><h2>Create a League</h2><form method='post'><input type='hidden' name='action' value='create-league'><label>League name</label><input name='name' minlength='3' maxlength='40' required><label>League type</label><select name='visibility'><option value='public'>Public league</option><option value='private'>Private league</option></select><button>+ Create League</button></form></section>
+
     <section class='panel'><h2>Find a League</h2><form method='post'><input type='hidden' name='action' value='search-code'><input type='hidden' name='return_tab' value='leagues'><label>Enter league invite code</label><input name='invite_code' placeholder='Enter your friend's league code' autocomplete='off' required><button>Search Code</button></form></section>
+
     <section class='panel'><h2 class='league-section-title'>Classic Leagues</h2>{% for l in mine %}<div class='result'><span><b>{{ l.name }}</b><br><small class='small'>{{ l.visibility|title }} · {{ l.member_count }} members · Code: <b>{{ l.invite_code }}</b></small></span><a class='btn' href='{{ url_for('league_detail',league_id=l.id) }}'>Open</a></div>{% else %}<p class='small'>You have not joined any leagues yet.</p>{% endfor %}</section>
+
     <section class='panel'><h2 class='league-section-title'>General Leagues</h2>{% for l in public %}<div class='result'><span><b>{{ l.name }}</b><br><small class='small'>{{ l.member_count }} members</small></span><form method='post' action='{{ url_for('join_league',invite_code=l.invite_code) }}'><button>Join</button></form></div>{% else %}<p class='small'>No public leagues available.</p>{% endfor %}</section>
+
     <section class='panel' id='ff-hub'><h2 class='ffhub-title'>🏆 FF HUB</h2><p class='small'>Global Football Hub rankings and prediction points.</p><div style='overflow-x:auto'><table><tr><th>Rank</th><th>Player</th><th>Games</th><th>Wins</th><th>Draws</th><th>Losses</th><th>Points</th></tr>{% for p in ffhub_rows %}<tr><td>#{{ loop.index }}</td><td>{{ p.username }}</td><td>{{ p.games_played }}</td><td>{{ p.wins }}</td><td>{{ p.draws }}</td><td>{{ p.losses }}</td><td><b>{{ p.points }}</b></td></tr>{% else %}<tr><td colspan='7'>No leaderboard entries yet.</td></tr>{% endfor %}</table></div></section>
-    {% elif tab=='head-to-head' %}<section class='panel'><h2>Head-to-Head Leagues</h2><p class='small'>Create a private competition and invite 2 or more players using its code. Every player faces every other player in each completed gameweek.</p><form method='post'><input type='hidden' name='action' value='create-h2h'><label>Competition name</label><input name='name' minlength='3' maxlength='40' required><button>+ Create Head-to-Head League</button></form></section><section class='panel'><h2>Find a Head-to-Head League</h2><form method='post'><input type='hidden' name='action' value='search-code'><input type='hidden' name='return_tab' value='head-to-head'><label>Enter Head-to-Head invite code</label><input name='invite_code' placeholder='Enter Head-to-Head code' autocomplete='off' required><button>Search Competition</button></form></section><section class='panel'><h2>My Head-to-Head Leagues</h2>{% for h in h2h_mine %}<div class='result'><span><b>{{ h.name }}</b><br><small class='small'>{{ h.member_count }} players · Code: <b>{{ h.invite_code }}</b></small></span><a class='btn' href='{{ url_for('h2h_detail',league_id=h.id) }}'>Open</a></div>{% else %}<p class='small'>No Head-to-Head leagues yet.</p>{% endfor %}</section>
-    {% else %}<section class='panel'><h2>🏆 My Cups</h2><h1>{{ cups|length }}</h1><p class='small'>Cups awarded for winning a Head-to-Head competition season.</p>{% for c in cups %}<div class='result'><span><b>{{ c.competition }}</b><br><small class='small'>{{ c.season_label }}</small></span><b>🏆 Cup</b></div>{% else %}<p class='small'>You have 0 cups so far. Win a Head-to-Head season to earn your first cup.</p>{% endfor %}</section>{% endif %}"""
+    </section>
+
+    <section class='slide'>
+    <section class='panel'><h2>Head-to-Head Leagues</h2><p class='small'>Create a private competition and invite 2 or more players using its code. Every player faces every other player in each completed gameweek.</p><form method='post'><input type='hidden' name='action' value='create-h2h'><label>Competition name</label><input name='name' minlength='3' maxlength='40' required><button>+ Create Head-to-Head League</button></form></section>
+
+    <section class='panel'><h2>Find a Head-to-Head League</h2><form method='post'><input type='hidden' name='action' value='search-code'><input type='hidden' name='return_tab' value='head-to-head'><label>Enter Head-to-Head invite code</label><input name='invite_code' placeholder='Enter Head-to-Head code' autocomplete='off' required><button>Search Competition</button></form></section>
+
+    <section class='panel'><h2>My Head-to-Head Leagues</h2>{% for h in h2h_mine %}<div class='result'><span><b>{{ h.name }}</b><br><small class='small'>{{ h.member_count }} players · Code: <b>{{ h.invite_code }}</b></small></span><a class='btn' href='{{ url_for('h2h_detail',league_id=h.id) }}'>Open</a></div>{% else %}<p class='small'>No Head-to-Head leagues yet.</p>{% endfor %}</section>
+    </section>
+
+    <section class='slide'>
+    <section class='panel'><h2>🏆 My Cups</h2><h1>{{ cups|length }}</h1><p class='small'>Cups awarded for winning a Head-to-Head competition season.</p>{% for c in cups %}<div class='result'><span><b>{{ c.competition }}</b><br><small class='small'>{{ c.season_label }}</small></span><b>🏆 Cup</b></div>{% else %}<p class='small'>You have 0 cups so far. Win a Head-to-Head season to earn your first cup.</p>{% endfor %}</section>
+    </section>
+
+    </div>
+
+    <script>
+    (function(){
+        const slider=document.getElementById('leagueSlider');
+        const tabs=document.querySelectorAll('.league-tabs .tab');
+        const tabBar=document.querySelector('.league-tabs');
+        if(!slider||!tabs.length||!tabBar)return;
+
+        function setActive(index){
+            tabs.forEach((button,i)=>{
+                button.classList.toggle('active',i===index);
+            });
+        }
+
+        tabs.forEach(button=>{
+            button.addEventListener('click',()=>{
+                const index=Number(button.dataset.index);
+                slider.scrollTo({
+                    left:index*slider.clientWidth,
+                    behavior:'smooth'
+                });
+                setActive(index);
+            });
+        });
+
+        let scrollTimer;
+        slider.addEventListener('scroll',()=>{
+            clearTimeout(scrollTimer);
+            scrollTimer=setTimeout(()=>{
+                const index=Math.max(0,Math.min(2,
+                    Math.round(slider.scrollLeft/slider.clientWidth)
+                ));
+                setActive(index);
+            },80);
+        });
+
+        const initialIndex=Number(tabBar.dataset.initial||0);
+        slider.scrollLeft=initialIndex*slider.clientWidth;
+        setActive(initialIndex);
+
+        window.addEventListener('resize',()=>{
+            const activeIndex=Math.max(0,Math.min(2,
+                Math.round(slider.scrollLeft/slider.clientWidth)
+            ));
+            slider.scrollLeft=activeIndex*slider.clientWidth;
+        });
+    })();
+    </script>"""
     return page("Leagues",content,tab=tab,mine=mine,public=public,h2h_mine=h2h_mine,ffhub_rows=ffhub_rows,cups=cups)
 
 
