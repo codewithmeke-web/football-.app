@@ -845,7 +845,7 @@ def leagues():
         cups=db.execute("""SELECT c.season_label,h.name AS competition,u.username,c.awarded_at
             FROM h2h_cups c JOIN h2h_leagues h ON h.id=c.h2h_league_id JOIN users u ON u.id=c.user_id
             WHERE c.user_id=%s ORDER BY c.awarded_at DESC""",(session["user_id"],)).fetchall()
-content="""<div class='fantasy-tabs league-tabs' data-initial="{{ 0 if tab=='leagues' else 1 if tab=='head-to-head' else 2 }}">
+        content="""<div class='fantasy-tabs league-tabs' data-initial="{{ 0 if tab=='leagues' else 1 if tab=='head-to-head' else 2 }}">
     <button class='tab active' data-index='0' type='button'>Leagues</button>
     <button class='tab' data-index='1' type='button'>Head-to-Head</button>
     <button class='tab' data-index='2' type='button'>Cups</button>
