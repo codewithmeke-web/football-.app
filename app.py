@@ -335,7 +335,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }} | Football Hub</title>
 <style>
 :root{--bg:#071522;--panel:#10283a;--line:#203e53;--green:#20b978;--muted:#a9bdcb}
-*{box-sizing:border-box}html{min-height:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{padding-bottom:22px}#pageContent.page-enter{animation:pageEnter .16s ease-out}@keyframes pageEnter{from{opacity:.88;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+*{box-sizing:border-box}html{min-height:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{padding-bottom:22px;min-height:calc(100vh - 100px)}#pageContent.page-enter{animation:pageEnter .16s ease-out}@keyframes pageEnter{from{opacity:.88;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 .wrap{width:min(1150px,94%);margin:22px auto}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;margin:16px 0}
 h2{font-size:20px;margin:0 0 14px}h3{margin:8px 0}a{color:#65dca5}input,select,textarea{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #35536a;border-radius:9px;background:#071a29;color:white}
 textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display:inline-block;border:0;border-radius:9px;padding:11px 15px;background:var(--green);color:#041b13;font-weight:800;text-decoration:none;cursor:pointer}
@@ -746,7 +746,38 @@ def predictions():
     {% if fantasy_matches %}<div class="fantasy-match-scroll"><form method="post" id="predictionForm"><input type="hidden" name="gameweek" value="{{ selected or '' }}">{% for m in fantasy_matches %}<div class="fantasy-card" data-match-id="{{ m.id }}"><div class="small" style="text-align:center">{{ m.kickoff_local }}</div><div class="fantasy-grid"><b>{{ m.home }}</b><b>DRAW</b><b>{{ m.away }}</b></div><div class="percentages"><span>{{ m.percentages.HOME }}%</span><span>{{ m.percentages.DRAW }}%</span><span>{{ m.percentages.AWAY }}%</span></div><div class="percent-track"><span class="home-share" style="width:{{ m.percentages.HOME }}%"></span><span class="draw-share" style="width:{{ m.percentages.DRAW }}%"></span><span class="away-share" style="width:{{ m.percentages.AWAY }}%"></span></div><div class="radio-grid">{% for value in ['HOME','DRAW','AWAY'] %}<label title="{{ value }}"><input type="radio" name="pick_{{ m.id }}" value="{{ value }}" {% if m.pick==value %}checked{% endif %}>{% if value=='HOME' %}{{ m.home }}{% elif value=='AWAY' %}{{ m.away }}{% else %}Draw{% endif %}</label>{% endfor %}</div><div class="small prediction-save-status" aria-live="polite" style="min-height:16px;text-align:center">{% if m.pick %}Saved{% endif %}</div></div>{% endfor %}<p class="small" id="predictionSaveNotice" aria-live="polite" style="text-align:center;min-height:18px">Your choices save automatically when tapped.</p><noscript><button style="width:100%" type="submit">Save Predictions</button></noscript></form></div>{% else %}<p class="small">No upcoming matches are available for predictions.</p>{% endif %}</section>
     <section class="slide"><h3>Games &amp; Points</h3><p class="small">Your personal performance and prediction history.</p><div class="stats-grid">{% for value,label in [(stats.completed,'Games Played'),(stats.total_points,'Total Points'),(stats.wins,'Wins'),(stats.draws,'Draws'),(stats.losses,'Losses')] %}<div class="stat"><strong>{{ value }}</strong>{{ label }}</div>{% endfor %}</div><h3>My Prediction History</h3>{% for p in my_rows[:20] %}<div class="result"><span><b>{{ p.home_team }} vs {{ p.away_team }}</b><br><small class="small">{{ p.pick }}</small></span><b>{% if p.points is none %}Pending{% elif p.points==3 %}+3 pts{% else %}0 pts{% endif %}</b></div>{% else %}<p class="small">No predictions made yet.</p>{% endfor %}</section>
     <section class="slide"><h3>🏆 FF Hub</h3><p class="small">Compete with other Football Hub players and climb the rankings.</p><div style="overflow-x:auto"><table><tr><th>Rank</th><th>Player</th><th>Games</th><th>Wins</th><th>Draws</th><th>Losses</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>#{{ loop.index }}</td><td>{{ p.username }}</td><td>{{ p.games_played }}</td><td>{{ p.wins }}</td><td>{{ p.draws }}</td><td>{{ p.losses }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="7">No leaderboard entries yet.</td></tr>{% endfor %}</table></div></section></div>
-    <script>(function(){const s=document.getElementById('fantasySlider'),tabs=document.querySelectorAll('.fantasy-tabs .tab');if(!s)return;function active(i){tabs.forEach((t,n)=>t.classList.toggle('active',n===i));}tabs.forEach(t=>t.addEventListener('click',()=>{const i=+t.dataset.index;s.scrollTo({left:i*s.clientWidth,behavior:'smooth'});active(i);}));let timer;s.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>active(Math.max(0,Math.min(2,Math.round(s.scrollLeft/s.clientWidth)))),80);});const form=document.getElementById('predictionForm');if(form){form.addEventListener('change',async e=>{const radio=e.target;if(!radio.matches('input[type=radio]'))return;const card=radio.closest('.fantasy-card'),status=card.querySelector('.prediction-save-status'),notice=document.getElementById('predictionSaveNotice');card.querySelectorAll('input[type=radio]').forEach(x=>x.disabled=true);status.textContent='Saving…';notice.textContent='';try{const response=await fetch(window.location.pathname+window.location.search,{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},body:JSON.stringify({match_id:card.dataset.matchId,pick:radio.value})});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.message||'Could not save this prediction.');status.textContent='✓ Prediction saved!';notice.textContent='';}catch(error){status.textContent='Not saved';notice.textContent=error.message;radio.checked=false;}finally{card.querySelectorAll('input[type=radio]').forEach(x=>x.disabled=false);}});}})();</script>"""
+   </script>
+<script>
+(function(){
+    const slider = document.getElementById('fantasySlider');
+    if (!slider) return;
+
+    const slides = [...slider.querySelectorAll('.slide')];
+    let timer;
+
+    function updateHeight(){
+        const index = Math.max(
+            0,
+            Math.min(slides.length - 1,
+                Math.round(slider.scrollLeft / slider.clientWidth))
+        );
+
+        const currentSlide = slides[index];
+        if (!currentSlide) return;
+
+        slider.style.height = currentSlide.scrollHeight + 'px';
+    }
+
+    slider.addEventListener('scroll', function(){
+        clearTimeout(timer);
+        timer = setTimeout(updateHeight, 120);
+    });
+
+    window.addEventListener('resize', updateHeight);
+
+    updateHeight();
+})();
+</script>"""
     return page("Fantasy",content,error=error,fantasy_matches=fantasy_matches,selected=selected,previous_week=previous_week,next_week=next_week,stats=stats,my_rows=my_rows,leaderboard=leaderboard)
 
 
