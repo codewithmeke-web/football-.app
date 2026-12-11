@@ -1082,17 +1082,16 @@ def leagues():
             (SELECT 1 FROM league_members x WHERE x.league_id=l.id AND x.user_id=%s) ORDER BY l.created_at DESC""",(session["user_id"],)).fetchall()
         h2h_mine=db.execute("""SELECT h.*,(SELECT COUNT(*) FROM h2h_members m WHERE m.h2h_league_id=h.id) AS member_count
             FROM h2h_leagues h JOIN h2h_members hm ON hm.h2h_league_id=h.id WHERE hm.user_id=%s ORDER BY h.created_at DESC""",(session["user_id"],)).fetchall()
-        ffhub_rows=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
+        # One aggregate query supplies both the top-100 leaderboard and
+        # all-time community records, avoiding a second full predictions scan.
+        ffhub_records=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
             COUNT(p.id) FILTER(WHERE p.points IS NOT NULL) AS games_played,
             COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick IN ('HOME','AWAY')) AS wins,
             COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick='DRAW') AS draws,
-            COUNT(p.id) FILTER(WHERE p.points=0) AS losses FROM users u LEFT JOIN predictions p ON p.user_id=u.id
-            GROUP BY u.id,u.username ORDER BY points DESC,wins DESC,draws DESC,u.username LIMIT 100""").fetchall()
-        ffhub_records=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
-            COUNT(p.id) FILTER(WHERE p.points IS NOT NULL) AS games_played,
-            COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick IN ('HOME','AWAY')) AS wins
+            COUNT(p.id) FILTER(WHERE p.points=0) AS losses
             FROM users u LEFT JOIN predictions p ON p.user_id=u.id
-            GROUP BY u.id,u.username ORDER BY u.username""").fetchall()
+            GROUP BY u.id,u.username ORDER BY points DESC,wins DESC,draws DESC,u.username""").fetchall()
+        ffhub_rows=ffhub_records[:100]
         cups=db.execute("""SELECT c.season_label,h.name AS competition,u.username,c.awarded_at
             FROM h2h_cups c JOIN h2h_leagues h ON h.id=c.h2h_league_id JOIN users u ON u.id=c.user_id
             WHERE c.user_id=%s ORDER BY c.awarded_at DESC""",(session["user_id"],)).fetchall()
