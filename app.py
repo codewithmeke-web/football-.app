@@ -3,6 +3,7 @@ import re
 import secrets
 import time
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from threading import Lock, Thread
@@ -580,10 +581,17 @@ def get_standings():
     return table, error
 
 
+def get_fixtures_and_standings():
+    """Load the two Premier League datasets together instead of making visitors wait in sequence."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fixtures_job = pool.submit(get_fixtures)
+        standings_job = pool.submit(get_standings)
+        return fixtures_job.result(), standings_job.result()
+
+
 @app.route("/")
 def home():
-    matches, match_error = get_fixtures()
-    standings, standings_error = get_standings()
+    (matches, match_error), (standings, standings_error) = get_fixtures_and_standings()
     top_five = standings[:5]
 
     upcoming = sorted(
@@ -631,9 +639,8 @@ def home():
 
 @app.route("/fixtures")
 def fixtures():
-    matches, error = get_fixtures()
+    (matches, error), (table, standing_error) = get_fixtures_and_standings()
     matches = sorted(matches, key=lambda m:m.get("utcDate", ""))
-    table, standing_error = get_standings()
     gameweeks = sorted({m.get("matchday") for m in matches if m.get("matchday") is not None})
     selected = request.args.get("gameweek", type=int)
     if selected not in gameweeks:
