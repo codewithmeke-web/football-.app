@@ -131,6 +131,21 @@ def init_db():
             user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             message TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
         db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ")
+
+        # Additive indexes for the most frequently filtered and sorted queries.
+        # These improve lookups without changing or deleting any existing records.
+        db.execute("CREATE INDEX IF NOT EXISTS idx_predictions_match_id ON predictions(match_id)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_predictions_user_matchday ON predictions(user_id,matchday)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_predictions_user_kickoff ON predictions(user_id,kickoff DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_league_members_user_id ON league_members(user_id,league_id)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_members_user_id ON h2h_members(user_id,h2h_league_id)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_messages_league_recent ON h2h_messages(h2h_league_id,id DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_league_messages_league_recent ON league_messages(league_id,id DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_cups_user_recent ON h2h_cups(user_id,awarded_at DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_follows_user_team ON follows(user_id,team_name)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_leagues_invite_upper ON leagues(UPPER(invite_code))")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_leagues_invite_upper ON h2h_leagues(UPPER(invite_code))")
+
         admin_username = os.environ.get("ADMIN_USERNAME", "").strip()
         admin_password = os.environ.get("ADMIN_PASSWORD", "")
         if admin_username and admin_password:
