@@ -1123,11 +1123,11 @@ def leagues():
     </section>
 
     <section class='slide'>
-    <section class='panel'><h2>Head-to-Head Leagues</h2><p class='small'>Create a private competition and invite 2 or more players using its code. Every player faces every other player in each completed gameweek.</p><form method='post'><input type='hidden' name='action' value='create-h2h'><label>Competition name</label><input name='name' minlength='3' maxlength='40' required><button>+ Create Head-to-Head League</button></form></section>
+    <section class='panel'><h2>Head-to-Head Leagues</h2><p class='small'>Create a private competition for up to 20 players and invite them using its code. Every player faces every other player in each completed gameweek.</p><form method='post'><input type='hidden' name='action' value='create-h2h'><label>Competition name</label><input name='name' minlength='3' maxlength='40' required><button>+ Create Head-to-Head League</button></form></section>
 
     <section class='panel'><h2>Find a Head-to-Head League</h2><form method='post'><input type='hidden' name='action' value='search-code'><input type='hidden' name='return_tab' value='head-to-head'><label>Enter Head-to-Head invite code</label><input name='invite_code' placeholder='Enter Head-to-Head code' autocomplete='off' required><button>Search Competition</button></form></section>
 
-    <section class='panel'><h2>My Head-to-Head Leagues</h2>{% for h in h2h_mine %}<div class='result'><span><b>{{ h.name }}</b><br><small class='small'>{{ h.member_count }} players · Code: <b>{{ h.invite_code }}</b></small></span><a class='btn' href='{{ url_for('h2h_detail',league_id=h.id) }}'>Open</a></div>{% else %}<p class='small'>No Head-to-Head leagues yet.</p>{% endfor %}</section>
+    <section class='panel'><h2>My Head-to-Head Leagues</h2>{% for h in h2h_mine %}<div class='result'><span><b>{{ h.name }}</b><br><small class='small'>{{ h.member_count }}/20 players · Code: <b>{{ h.invite_code }}</b></small></span><a class='btn' href='{{ url_for('h2h_detail',league_id=h.id) }}'>Open</a></div>{% else %}<p class='small'>No Head-to-Head leagues yet.</p>{% endfor %}</section>
     </section>
 
     <section class='slide'>
@@ -1190,7 +1190,13 @@ def leagues():
 
 @app.route("/h2h/join/<invite_code>",methods=["GET","POST"])
 def join_h2h(invite_code):
-    with get_db() as db: comp=db.execute("SELECT id,name,invite_code FROM h2h_leagues WHERE UPPER(invite_code)=UPPER(%s)",(invite_code,)).fetchone()
+    h2h_max_members=20
+    with get_db() as db:
+        comp=db.execute("SELECT id,name,invite_code FROM h2h_leagues WHERE UPPER(invite_code)=UPPER(%s)",(invite_code,)).fetchone()
+        if comp:
+            member_count=db.execute("SELECT COUNT(*) AS total FROM h2h_members WHERE h2h_league_id=%s",(comp["id"],)).fetchone()["total"]
+        else:
+            member_count=0
     if not comp:
         flash("This Head-to-Head invite code is invalid.","error"); return redirect(url_for("leagues",tab="head-to-head"))
     if not session.get("user_id"):
@@ -1198,11 +1204,20 @@ def join_h2h(invite_code):
         flash("Log in or create an account to join this Head-to-Head league.","warning"); return redirect(url_for("login"))
     if request.method=="POST":
         with get_db() as db:
-            db.execute("INSERT INTO h2h_members(h2h_league_id,user_id) VALUES(%s,%s) ON CONFLICT DO NOTHING",(comp["id"],session["user_id"]))
-        session.pop("pending_h2h_invite_code",None); flash("You joined the Head-to-Head league!","success")
+            # Lock the competition row so two simultaneous joins cannot exceed the 20-player limit.
+            db.execute("SELECT id FROM h2h_leagues WHERE id=%s FOR UPDATE",(comp["id"],))
+            existing=db.execute("SELECT 1 FROM h2h_members WHERE h2h_league_id=%s AND user_id=%s",(comp["id"],session["user_id"])).fetchone()
+            current_count=db.execute("SELECT COUNT(*) AS total FROM h2h_members WHERE h2h_league_id=%s",(comp["id"],)).fetchone()["total"]
+            if not existing and current_count>=h2h_max_members:
+                flash("This Head-to-Head league is full (maximum 20 players).","warning")
+                return redirect(url_for("leagues",tab="head-to-head"))
+            if not existing:
+                db.execute("INSERT INTO h2h_members(h2h_league_id,user_id) VALUES(%s,%s) ON CONFLICT DO NOTHING",(comp["id"],session["user_id"]))
+        session.pop("pending_h2h_invite_code",None)
+        flash("You are already a member of this Head-to-Head league." if existing else "You joined the Head-to-Head league!","success")
         return redirect(url_for("h2h_detail",league_id=comp["id"]))
-    content="""<section class='panel auth'><h2>Join {{ comp.name }}</h2><p>This is a Head-to-Head competition. Your invite code has been recognised.</p><form method='post'><button>Join Head-to-Head League</button></form><a href='{{ url_for('leagues',tab='head-to-head') }}'>Cancel</a></section>"""
-    return page("Join Head-to-Head",content,comp=comp)
+    content="""<section class='panel auth'><h2>Join {{ comp.name }}</h2><p>This is a Head-to-Head competition. Your invite code has been recognised.</p><p class='small'>{{ member_count }}/20 players joined.</p>{% if member_count >= 20 %}<p class='small'>This competition is full.</p>{% else %}<form method='post'><button>Join Head-to-Head League</button></form>{% endif %}<a href='{{ url_for('leagues',tab='head-to-head') }}'>Cancel</a></section>"""
+    return page("Join Head-to-Head",content,comp=comp,member_count=member_count)
 
 
 @app.route("/h2h/<int:league_id>",methods=["GET","POST"])
@@ -1232,7 +1247,7 @@ def h2h_detail(league_id):
               for i in range(len(members)) for j in range(i+1,len(members))]
     try: award_h2h_cups_if_season_ended()
     except Exception as exc: app.logger.exception("Cup award check failed: %s",exc)
-    content="""<section class='panel'><h2>{{ comp.name }}</h2><p class='small'>Head-to-Head · {{ members|length }} players</p><label>Head-to-Head invite code</label><input value='{{ comp.invite_code }}' readonly onclick='this.select()'><p class='small'>Win = 3 points · Draw = 1 point each · Loss = 0 points. Every player faces every other player in each completed gameweek.</p></section><section class='panel'><h2>League Table</h2><div style='overflow-x:auto'><table><tr><th>Pos</th><th>Player</th><th>H2H points</th><th>Correct predictions</th></tr>{% for m in members %}<tr><td>{{ loop.index }}</td><td>{{ m.username }}</td><td><b>{{ m.h2h_points }}</b></td><td>{{ m.correct }}</td></tr>{% else %}<tr><td colspan='4'>Waiting for players.</td></tr>{% endfor %}</table></div></section><section class='panel'><h2>Round-robin Pairings</h2><p class='small'>Each player faces every other player. {{ pairings|length }} pairings per gameweek for {{ members|length }} players.</p>{% for p in pairings %}<div class='result'><span>{{ p.player_a }}</span><b>vs</b><span>{{ p.player_b }}</span></div>{% else %}<p class='small'>Invite at least one more player to create pairings.</p>{% endfor %}</section><section class='panel'><h2>Head-to-Head Results</h2>{% for r in results %}<div class='result'><span>{{ r.player_a_name }} vs {{ r.player_b_name }}<br><small class='small'>Gameweek {{ r.matchday }}</small></span><b>{{ r.correct_a }} – {{ r.correct_b }} · {{ r.points_a }}–{{ r.points_b }} pts</b></div>{% else %}<p class='small'>Results will appear after a gameweek is completed and predictions have been scored.</p>{% endfor %}</section><section class='panel' id='chat'><h2>League Chat</h2><div class='chat-scroll'>{% for m in messages|reverse %}<p><b>{{ m.username }}</b> <small class='small'>{{ m.created_at }}</small><br>{{ m.message }}</p>{% else %}<p class='small'>No messages yet. Start the conversation.</p>{% endfor %}</div><form method='post'><textarea name='message' maxlength='500' placeholder='Write a message to your league...' required></textarea><button>Send Message</button></form></section>"""
+    content="""<section class='panel'><h2>{{ comp.name }}</h2><p class='small'>Head-to-Head · {{ members|length }}/20 players</p><label>Head-to-Head invite code</label><input value='{{ comp.invite_code }}' readonly onclick='this.select()'><p class='small'>Win = 3 points · Draw = 1 point each · Loss = 0 points. Every player faces every other player in each completed gameweek.</p></section><section class='panel'><h2>League Table</h2><div style='overflow-x:auto'><table><tr><th>Pos</th><th>Player</th><th>H2H points</th><th>Correct predictions</th></tr>{% for m in members %}<tr><td>{{ loop.index }}</td><td>{{ m.username }}</td><td><b>{{ m.h2h_points }}</b></td><td>{{ m.correct }}</td></tr>{% else %}<tr><td colspan='4'>Waiting for players.</td></tr>{% endfor %}</table></div></section><section class='panel'><h2>Round-robin Pairings</h2><p class='small'>Each player faces every other player. {{ pairings|length }} pairings per gameweek for {{ members|length }} players.</p>{% for p in pairings %}<div class='result'><span>{{ p.player_a }}</span><b>vs</b><span>{{ p.player_b }}</span></div>{% else %}<p class='small'>Invite at least one more player to create pairings.</p>{% endfor %}</section><section class='panel'><h2>Head-to-Head Results</h2>{% for r in results %}<div class='result'><span>{{ r.player_a_name }} vs {{ r.player_b_name }}<br><small class='small'>Gameweek {{ r.matchday }}</small></span><b>{{ r.correct_a }} – {{ r.correct_b }} · {{ r.points_a }}–{{ r.points_b }} pts</b></div>{% else %}<p class='small'>Results will appear after a gameweek is completed and predictions have been scored.</p>{% endfor %}</section><section class='panel' id='chat'><h2>League Chat</h2><div class='chat-scroll'>{% for m in messages|reverse %}<p><b>{{ m.username }}</b> <small class='small'>{{ m.created_at }}</small><br>{{ m.message }}</p>{% else %}<p class='small'>No messages yet. Start the conversation.</p>{% endfor %}</div><form method='post'><textarea name='message' maxlength='500' placeholder='Write a message to your league...' required></textarea><button>Send Message</button></form></section>"""
     return page("Head-to-Head",content,comp=comp,members=members,messages=messages,results=results,pairings=pairings)
 
 
