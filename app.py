@@ -455,10 +455,18 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
             headers: {"X-Requested-With": "XMLHttpRequest"}
         }).then(async response => {
             if (!response.ok) throw new Error("Page request failed: " + response.status);
-            return {
+            const loadedPage = {
                 html: await response.text(),
                 finalUrl: response.url || url
             };
+
+            // Reuse a prefetched page for quick taps, but do not keep old
+            // fixtures, scores, or leaderboard HTML cached indefinitely.
+            setTimeout(() => {
+                if (pageRequests.get(url) === request) pageRequests.delete(url);
+            }, 20000);
+
+            return loadedPage;
         }).catch(error => {
             pageRequests.delete(url);
             throw error;
