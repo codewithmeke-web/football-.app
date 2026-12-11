@@ -398,7 +398,7 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }} | Football Hub</title>
 <style>
 :root{--bg:#071522;--panel:#10283a;--line:#203e53;--green:#20b978;--muted:#a9bdcb}
-*{box-sizing:border-box}html{min-height:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{padding-bottom:0;min-height:0}#pageContent.page-enter{animation:pageEnter .16s ease-out}@keyframes pageEnter{from{opacity:.88;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+*{box-sizing:border-box}html{min-height:100%;width:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;width:100%;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(var(--bottom-nav-height,76px) + 16px);overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{width:min(1150px,94%);margin:22px auto 0;padding:0 0 16px;min-height:0}#pageContent.page-enter{animation:pageEnter .16s ease-out}@keyframes pageEnter{from{opacity:.88;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 .wrap{width:min(1150px,94%);margin:22px auto 0}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:18px;margin:16px 0}
 h2{font-size:20px;margin:0 0 14px}h3{margin:8px 0}a{color:#65dca5}input,select,textarea{width:100%;padding:12px;margin:6px 0 12px;border:1px solid #35536a;border-radius:9px;background:#071a29;color:white}
 textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display:inline-block;border:0;border-radius:9px;padding:11px 15px;background:var(--green);color:#041b13;font-weight:800;text-decoration:none;cursor:pointer}
@@ -407,7 +407,7 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 .score,td strong{color:#43df98}.small,.muted{font-size:12px;color:var(--muted)}.tag{display:inline-block;padding:5px 8px;border-radius:20px;background:#193d50;color:#bcebd4;font-size:11px}
 .flash{padding:12px;border-radius:9px;margin:12px 0;background:#23445a}.flash.success{background:#164c39}.flash.warning{background:#604a1e}.flash.error{background:#612d35}.auth{max-width:460px;margin:35px auto}
 .hero{min-height:210px;border-radius:18px;padding:25px;display:flex;align-items:end;background:linear-gradient(90deg,rgba(3,14,25,.94),rgba(3,14,25,.2)),url('https://images.unsplash.com/photo-1522778119026-d647f0596c20?auto=format&fit=crop&w=1600&q=85') center/cover}.hero h1{font-size:clamp(28px,5vw,46px);margin:0 0 8px}.home-upcoming-scroll{max-height:none;overflow:visible;padding-right:4px}.home-table-wrap{overflow-x:auto}.home-table{font-size:13px}.home-table th,.home-table td{padding:9px 8px}.home-table th:first-child,.home-table td:first-child{width:34px}.home-table th:last-child,.home-table td:last-child{text-align:right;width:48px}.home-club{font-weight:700;color:#f4f7fb}.password-meter{height:7px;background:#29465b;border-radius:8px;overflow:hidden;margin:5px 0 8px}.password-meter span{display:block;height:100%;width:0;background:#d45c63;transition:width .2s,background .2s}.password-hint{font-size:12px;color:var(--muted);margin:4px 0 12px}.news{white-space:pre-wrap;line-height:1.5;color:#d5e2eb}
-.bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom));touch-action:manipulation;transform:translateZ(0);will-change:transform}.bottom-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
+.bottom-nav{position:fixed;bottom:0;left:0;width:100%;z-index:9999;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:#0c2031;border-top:1px solid var(--line);padding:9px 4% calc(9px + env(safe-area-inset-bottom));touch-action:manipulation;transform:translateZ(0);will-change:transform;min-height:58px}.bottom-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;color:#dce8f1;text-decoration:none;font-size:11px;font-weight:700;touch-action:manipulation;-webkit-tap-highlight-color:transparent}.bottom-nav a.active{color:var(--green)}.nav-icon{font-size:19px}
 .matches-phone{max-width:500px;margin:auto;min-width:0}.day-heading{margin:18px 2px 8px;padding:8px 10px;border-left:3px solid var(--green);background:#10283a;border-radius:0 8px 8px 0;font-size:13px;font-weight:800;color:#dce8f1}.match-row{min-width:0}.match-team{min-width:0;overflow-wrap:anywhere}.match-centre{min-width:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}.match-centre strong{font-size:16px;line-height:1.1}.match-time{font-size:11px;color:var(--muted);white-space:nowrap}.match-state{font-size:10px;font-weight:800;color:var(--green);letter-spacing:.4px}.tabs{display:flex;justify-content:center;gap:20px;border-bottom:1px solid #8884;margin:10px 0 16px}.tab{background:transparent;color:#a9bdcb;border-radius:0;border-bottom:3px solid transparent}.tab.active{color:var(--green);border-bottom-color:var(--green);background:transparent} .slider{display:flex;align-items:flex-start;width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-snap-stop:always;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}.slider::-webkit-scrollbar{display:none}.slide{flex:0 0 100%;width:100%;min-width:100%;max-width:100%;scroll-snap-align:start;min-height:1px}.week{display:flex;justify-content:space-between;align-items:center;margin:16px 0}.week a{font-size:25px;text-decoration:none}.match-row{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:14px 8px;margin-bottom:9px;border:1px solid #8884;border-radius:12px;color:inherit;text-decoration:none}.match-team{flex:1;font-size:12px;font-weight:bold;display:flex;align-items:center;gap:6px;min-width:0}.match-team:last-child{justify-content:flex-end;text-align:right}.club-line{display:inline-flex;align-items:center;gap:7px;min-width:0}.club-badge{width:25px;height:25px;object-fit:contain;flex:0 0 25px;vertical-align:middle}.club-badge-sm{width:19px;height:19px;flex-basis:19px}.club-name{min-width:0;overflow-wrap:anywhere}.mc-club{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}.mc-club .club-badge{width:54px;height:54px;flex-basis:54px}.mc-team-name{font-size:13px;overflow-wrap:anywhere}.match-score{min-width:65px;text-align:center;font-weight:bold}.fantasy-card{background:#10283a;border:1px solid #294457;border-radius:12px;padding:12px;margin:12px 0} .fantasy-match-scroll{max-height:none;min-height:0;height:auto;overflow:visible;padding:0 3px 8px;}.fantasy-match-scroll form{padding-bottom:8px}.fantasy-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.fantasy-tabs button{font-size:11px;padding:11px 2px;position:relative;z-index:2;pointer-events:auto;min-width:0}.fantasy-ffhub-table{overflow:visible;min-width:0}.fantasy-ffhub-table table{width:100%;table-layout:fixed;font-size:11px}.fantasy-ffhub-table th,.fantasy-ffhub-table td{padding:7px 3px;white-space:normal;overflow-wrap:anywhere}.fantasy-tabs button:not(.active){background:#29465b;color:#fff}
 .fantasy-cup-hero{background:linear-gradient(145deg,#3b321b,#172b38 68%);border:1px solid #8b7138;border-radius:15px;padding:17px;margin:12px 0;text-align:center}
 .fantasy-cup-total{font-size:42px;line-height:1.1;font-weight:900;color:#f0c65b;margin:5px 0}
@@ -432,7 +432,7 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 .fantasy-record-row:last-child{border-bottom:0}
 .fantasy-record-row strong{text-align:right;overflow-wrap:anywhere}
 .fantasy-grid{display:grid;grid-template-columns:1fr 60px 1fr;gap:5px;text-align:center;align-items:center}.percentages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px;text-align:center;font-size:12px;font-weight:800}.percent-track{height:6px;display:flex;overflow:hidden;border-radius:10px;background:#29465b;margin-top:7px}.percent-track span{display:block;height:100%}.percent-track .home-share{background:#20b978}.percent-track .draw-share{background:#e1b64b}.percent-track .away-share{background:#5a9de0}.radio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.radio-grid label{text-align:center;display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 2px;border:1px solid #35536a;border-radius:8px;font-size:11px}.radio-grid input{width:auto;margin:0;accent-color:var(--green)}.prediction-progress{background:#10283a;border:1px solid #294457;border-radius:11px;padding:11px 13px;margin:10px 0 14px}.prediction-progress>div:first-child{display:flex;align-items:baseline;gap:4px}.prediction-progress>div:first-child b{font-size:17px;color:#43df98}.prediction-progress>span{display:block;margin-top:3px}.prediction-progress-track{height:6px;background:#29465b;border-radius:9px;overflow:hidden;margin-top:9px}.prediction-progress-track span{display:block;height:100%;background:#20b978;border-radius:9px;transition:width .2s}.prediction-kickoff{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:10px;letter-spacing:.5px;margin-bottom:10px}.prediction-kickoff b{font-size:11px;color:#e5edf4;letter-spacing:0}.fantasy-card .draw-heading{color:#e1b64b;font-size:12px}.radio-grid label{min-height:38px;line-height:1.2;overflow-wrap:anywhere}.radio-grid label.chosen{border-color:#20b978;background:#164a39;color:#eafff4;font-weight:800}.radio-grid label:has(input:checked){border-color:#20b978;background:#164a39;color:#eafff4;font-weight:800}.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.stat{background:#203e53;border-radius:9px;padding:14px;text-align:center}.stat strong{display:block;font-size:22px;color:var(--green)}.mc-section{margin:12px 0;padding:13px;border:1px solid #8884;border-radius:12px}.mc-section summary{font-weight:bold;cursor:pointer}.mc-score{display:flex;justify-content:space-between;gap:8px;text-align:center;align-items:center}.mc-team{flex:1;font-weight:bold}.mc-big{font-size:25px;font-weight:bold}.mc-stat{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:6px;padding:8px 0;border-bottom:1px solid #8883;text-align:center}.mc-lineups{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mc-player{background:#8882;border-radius:6px;padding:6px;margin:4px 0;font-size:12px}
-.league-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.league-tabs .tab{padding:12px 3px;text-align:center;text-decoration:none;font-weight:800;font-size:13px}.league-section-title{color:#9fc8ff;font-size:22px}.ffhub-title{font-size:34px!important;letter-spacing:3px;font-weight:900!important;color:#9fc8ff}.chat-scroll{max-height:280px;overflow-y:auto;overscroll-behavior:contain}.league-tabs+.panel{margin-top:12px}.bottom-nav{bottom:0}.ad-banner-slot{display:none;position:fixed;left:0;right:0;bottom:0;z-index:9998;min-height:90px;background:#fff;color:#222;align-items:center;justify-content:center;text-align:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #ddd}.ad-banner-slot ins{display:block;width:100%;min-height:70px}.has-bottom-ad body{padding-bottom:190px}.has-bottom-ad .bottom-nav{bottom:90px}.has-bottom-ad .ad-banner-slot{display:flex}.has-bottom-ad .wrap{padding-bottom:12px}
+.league-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.league-tabs .tab{padding:12px 3px;text-align:center;text-decoration:none;font-weight:800;font-size:13px}.league-section-title{color:#9fc8ff;font-size:22px}.ffhub-title{font-size:34px!important;letter-spacing:3px;font-weight:900!important;color:#9fc8ff}.chat-scroll{max-height:280px;overflow-y:auto;overscroll-behavior:contain}.league-tabs+.panel{margin-top:12px}.bottom-nav{bottom:0}.ad-banner-slot{display:none;position:fixed;left:0;right:0;bottom:0;z-index:9998;min-height:90px;background:#fff;color:#222;align-items:center;justify-content:center;text-align:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #ddd}.ad-banner-slot ins{display:block;width:100%;min-height:70px}.has-bottom-ad body{padding-bottom:calc(var(--bottom-nav-height,76px) + var(--bottom-ad-height,90px) + 16px)}.has-bottom-ad .bottom-nav{bottom:var(--bottom-ad-height,90px)}.has-bottom-ad .ad-banner-slot{display:flex}.has-bottom-ad .wrap{padding-bottom:16px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}.hero{min-height:190px;padding:18px}.wrap{width:94%}}@media(max-width:380px){.fantasy-tabs button{font-size:10px}.fantasy-grid{grid-template-columns:1fr 48px 1fr}}
 </style></head><body>
 <nav class="bottom-nav">
@@ -449,6 +449,27 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
     const nav = document.querySelector(".bottom-nav");
     const pageContent = document.getElementById("pageContent");
     if (!nav || !pageContent) return;
+
+    // Reserve exactly the space occupied by the fixed navigation on this
+    // device, including Android display zoom and the safe-area inset.
+    const adSlot = document.querySelector(".ad-banner-slot");
+    function updateFixedBars() {
+        const navHeight = Math.ceil(nav.getBoundingClientRect().height);
+        document.documentElement.style.setProperty("--bottom-nav-height", navHeight + "px");
+        if (document.documentElement.classList.contains("has-bottom-ad") && adSlot) {
+            const adHeight = Math.ceil(adSlot.getBoundingClientRect().height);
+            document.documentElement.style.setProperty("--bottom-ad-height", adHeight + "px");
+        }
+    }
+    updateFixedBars();
+    if ("ResizeObserver" in window) {
+        const fixedBarObserver = new ResizeObserver(updateFixedBars);
+        fixedBarObserver.observe(nav);
+        if (adSlot) fixedBarObserver.observe(adSlot);
+    } else {
+        window.addEventListener("resize", updateFixedBars, {passive:true});
+        window.addEventListener("orientationchange", updateFixedBars, {passive:true});
+    }
 
     // Keep the actual prefetched page response so a tap can reuse it.
     // A Map stores in-flight requests as well as completed page HTML.
@@ -943,6 +964,7 @@ def predictions():
     const slides = [...slider.querySelectorAll('.slide')];
     const tabs = document.querySelectorAll('.fantasy-tabs .tab');
     let timer;
+    let slideObserver;
 
     function currentIndex(){
         if (!slider.clientWidth) return 0;
@@ -960,8 +982,15 @@ def predictions():
         const index = currentIndex();
         const currentSlide = slides[index];
         if (!currentSlide) return;
-        slider.style.height = currentSlide.scrollHeight + 'px';
+        // Read the live content height after text wrapping, image loading,
+        // orientation changes, and Android font/display-size adjustments.
+        const nextHeight = Math.ceil(currentSlide.getBoundingClientRect().height);
+        if (nextHeight > 0) slider.style.height = nextHeight + 'px';
         setActive(index);
+        if (slideObserver) {
+            slideObserver.disconnect();
+            slideObserver.observe(currentSlide);
+        }
     }
 
     // The tabs must work by touch as well as by swiping the pages.
@@ -985,8 +1014,17 @@ def predictions():
         const index = currentIndex();
         slider.scrollLeft = index * slider.clientWidth;
         updateHeight();
-    });
+    }, {passive:true});
 
+    if ('ResizeObserver' in window) {
+        slideObserver = new ResizeObserver(function(){
+            clearTimeout(timer);
+            timer = setTimeout(updateHeight, 40);
+        });
+    }
+
+    // Re-measure once web fonts and images have finished changing layout.
+    window.addEventListener('load', updateHeight, {once:true});
     updateHeight();
 })();
 </script>"""
