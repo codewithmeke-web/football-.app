@@ -397,7 +397,9 @@ def award_h2h_cups_if_season_ended():
 
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }} | Football Hub</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google-adsense-account" content="ca-pub-2669713529499623">
+<title>{{ title }} | Football Hub</title>
 <style>
 :root{--bg:#071522;--panel:#10283a;--line:#203e53;--green:#20b978;--muted:#a9bdcb}
 *{box-sizing:border-box}html{min-height:100%;overflow-x:hidden;overscroll-behavior-x:none}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:#f4f7fb;font-family:Arial,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom));overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}.wrap{padding-bottom:0;min-height:0}#pageContent.page-enter{animation:pageEnter .16s ease-out}@keyframes pageEnter{from{opacity:.88;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
