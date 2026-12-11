@@ -422,7 +422,7 @@ textarea{min-height:120px}label{font-size:13px;color:#b8cad7}button,.btn{display
 .fantasy-cup-empty{border:1px dashed #6d5b32;border-radius:13px;padding:22px 15px;text-align:center;background:#10283a;margin-top:12px}
 .fantasy-cup-empty .empty-icon{font-size:38px;margin-bottom:8px}
 .fantasy-cup-subtitle{max-width:440px;margin:0 auto;color:var(--muted);font-size:12px;line-height:1.5}
-.fantasy-podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;align-items:end;margin:14px 0}
+.fantasy-rank-card{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:linear-gradient(120deg,#163b39,#10283a);border:1px solid #267b5b;border-radius:12px;padding:13px;margin:12px 0}.fantasy-rank-card>div{text-align:center;padding:5px}.fantasy-rank-card strong{display:block;font-size:27px;color:#43df98;margin-top:3px}.fantasy-rank-card p{grid-column:1/-1;margin:0;text-align:center}.fantasy-podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;align-items:end;margin:14px 0}
 .fantasy-podium-item{background:#10283a;border:1px solid #294457;border-radius:11px;padding:12px 5px;text-align:center;min-width:0;overflow-wrap:anywhere}
 .fantasy-podium-item.first{border-color:#b9943d;background:linear-gradient(160deg,#443719,#10283a 75%);padding-top:18px;padding-bottom:18px}
 .fantasy-podium-medal{font-size:27px;display:block;margin-bottom:5px}
@@ -823,7 +823,7 @@ def predictions():
             FROM predictions WHERE user_id=%s""",(user_id,)).fetchone()
         # One aggregate query now supplies both the FF Hub top 20 and the
         # all-time community records, avoiding a second full predictions scan.
-        community_records=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
+        community_records=db.execute("""SELECT u.id,u.username,COALESCE(SUM(p.points),0) AS points,
             COUNT(p.id) FILTER(WHERE p.points IS NOT NULL) AS games_played,
             COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick IN ('HOME','AWAY')) AS wins,
             COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick='DRAW') AS draws,
@@ -831,6 +831,8 @@ def predictions():
             FROM users u LEFT JOIN predictions p ON p.user_id=u.id
             GROUP BY u.id,u.username ORDER BY points DESC,wins DESC,draws DESC,u.username""").fetchall()
         leaderboard=community_records[:20]
+        community_position=next((i for i,row in enumerate(community_records,1) if int(row["id"])==int(user_id)),None)
+        community_size=len(community_records)
         cups=db.execute("""SELECT c.season_label,h.name AS competition,c.awarded_at
             FROM h2h_cups c JOIN h2h_leagues h ON h.id=c.h2h_league_id
             WHERE c.user_id=%s ORDER BY c.awarded_at DESC""",(user_id,)).fetchall()
@@ -861,6 +863,7 @@ def predictions():
     <h4 style="margin:16px 0 8px">YOUR HONOURS</h4><div class="fantasy-honours"><div class="fantasy-honour"><strong>{{ cup_seasons }}</strong><span class="small">Winning seasons</span></div><div class="fantasy-honour"><strong>{{ cup_competitions }}</strong><span class="small">Different competitions won</span></div></div>
     <h4 style="margin:19px 0 8px">🏅 TROPHY CABINET</h4>{% if cups %}{% for c in cups %}<div class="fantasy-cup-item"><span class="fantasy-cup-icon">🏆</span><span class="fantasy-cup-copy"><b>{{ c.competition }}</b><span class="fantasy-cup-meta">{{ c.season_label }}{% if c.awarded_at %} · Awarded {{ c.awarded_at.strftime('%d %b %Y') }}{% endif %}</span></span><span class="fantasy-cup-status">CHAMPION</span></div>{% endfor %}{% else %}<div class="fantasy-cup-empty"><div class="empty-icon">🏆</div><b>Your trophy cabinet is waiting.</b><p class="fantasy-cup-subtitle">Win a Head-to-Head competition to earn your first cup. Your titles will appear here automatically when they are awarded.</p></div>{% endif %}</section>
     <section class="slide"><h3>🏆 FF Hub</h3><p class="small">The Football Hub community leaderboard and hall of fame.</p>
+    <div class="fantasy-rank-card"><div><span class="small">YOUR ALL-TIME POSITION</span><strong>{% if community_position %}#{{ community_position }}{% else %}—{% endif %}</strong></div><div><span class="small">PLAYERS RANKED</span><strong>{{ community_size }}</strong></div><p class="small">Your position is based on total points, then wins and draws. The table below shows the top 20 players.</p></div>
     {% if leaderboard %}<div class="fantasy-podium">{% if leaderboard|length > 1 %}<div class="fantasy-podium-item"><span class="fantasy-podium-medal">🥈</span><span class="fantasy-podium-name">{{ leaderboard[1].username }}</span><small class="small">{{ leaderboard[1].points }} pts</small></div>{% else %}<div></div>{% endif %}<div class="fantasy-podium-item first"><span class="fantasy-podium-medal">🏆</span><span class="fantasy-podium-name">{{ leaderboard[0].username }}</span><small class="small">{{ leaderboard[0].points }} pts</small><b style="display:block;color:#f0c65b;font-size:10px;margin-top:4px">1ST PLACE</b></div>{% if leaderboard|length > 2 %}<div class="fantasy-podium-item"><span class="fantasy-podium-medal">🥉</span><span class="fantasy-podium-name">{{ leaderboard[2].username }}</span><small class="small">{{ leaderboard[2].points }} pts</small></div>{% else %}<div></div>{% endif %}</div>{% else %}<p class="small">The community leaderboard will appear here when players start earning points.</p>{% endif %}
     <h4 style="margin:16px 0 8px">COMMUNITY LEADERBOARD</h4><div class="fantasy-ffhub-table"><table><tr><th>Rank</th><th>Player</th><th>Games</th><th>Wins</th><th>Draws</th><th>Losses</th><th>Points</th></tr>{% for p in leaderboard %}<tr><td>#{{ loop.index }}</td><td>{{ p.username }}</td><td>{{ p.games_played }}</td><td>{{ p.wins }}</td><td>{{ p.draws }}</td><td>{{ p.losses }}</td><td><strong>{{ p.points }}</strong></td></tr>{% else %}<tr><td colspan="7">No leaderboard entries yet.</td></tr>{% endfor %}</table></div>
     <div class="fantasy-records"><h4 style="margin:0 0 4px">🏅 COMMUNITY RECORDS</h4><div class="fantasy-record-row"><span>👑 All-time points leader</span><strong>{% if record_points %}{{ record_points.username }} · {{ record_points.points }} pts{% else %}—{% endif %}</strong></div><div class="fantasy-record-row"><span>⚽ Most wins</span><strong>{% if record_wins %}{{ record_wins.username }} · {{ record_wins.wins }}{% else %}—{% endif %}</strong></div><div class="fantasy-record-row"><span>🎯 Most games played</span><strong>{% if record_games %}{{ record_games.username }} · {{ record_games.games_played }}{% else %}—{% endif %}</strong></div></div></section></div>
@@ -970,7 +973,7 @@ def predictions():
     updateHeight();
 })();
 </script>"""
-    return page("Fantasy",content,error=error,fantasy_matches=fantasy_matches,selected=selected,previous_week=previous_week,next_week=next_week,stats=stats,my_rows=my_rows,leaderboard=leaderboard,cups=cups,cup_competitions=cup_competitions,cup_seasons=cup_seasons,record_points=record_points,record_wins=record_wins,record_games=record_games)
+    return page("Fantasy",content,error=error,fantasy_matches=fantasy_matches,selected=selected,previous_week=previous_week,next_week=next_week,stats=stats,my_rows=my_rows,leaderboard=leaderboard,cups=cups,cup_competitions=cup_competitions,cup_seasons=cup_seasons,record_points=record_points,record_wins=record_wins,record_games=record_games,community_position=community_position,community_size=community_size)
 
 
 @app.route("/clubs",methods=["GET","POST"])
