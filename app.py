@@ -749,6 +749,56 @@ def predictions():
    </script>
 <script>
 (function(){
+    const form = document.getElementById('predictionForm');
+    if (!form) return;
+
+    const notice = document.getElementById('predictionSaveNotice');
+    const pendingSaves = new Map();
+
+    form.addEventListener('change', function(event){
+        const input = event.target;
+        if (!input.matches('input[type="radio"][name^="pick_"]')) return;
+
+        const card = input.closest('.fantasy-card');
+        if (!card) return;
+
+        const matchId = Number(card.dataset.matchId);
+        const pick = input.value;
+        const status = card.querySelector('.prediction-save-status');
+        if (status) status.textContent = 'Saving…';
+        if (notice) notice.textContent = 'Saving your prediction…';
+
+        // Keep saves for each match in tap order so a quick second change wins.
+        const previous = pendingSaves.get(matchId) || Promise.resolve();
+        const save = previous.catch(function(){}).then(async function(){
+            const response = await fetch(form.action || window.location.href, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify({match_id: matchId, pick: pick})
+            });
+            const result = await response.json().catch(function(){ return {}; });
+            if (!response.ok || !result.success) {
+                throw new Error(result.message || 'Could not save this prediction.');
+            }
+            const selected = card.querySelector('input[type="radio"]:checked');
+            if (selected && selected.value === pick && status) status.textContent = 'Saved';
+            if (notice) notice.textContent = 'Prediction saved automatically.';
+        }).catch(function(error){
+            if (status) status.textContent = 'Not saved — tap to retry';
+            if (notice) notice.textContent = error.message || 'Could not save. Please try again.';
+        }).finally(function(){
+            if (pendingSaves.get(matchId) === save) pendingSaves.delete(matchId);
+        });
+        pendingSaves.set(matchId, save);
+    });
+})();
+</script>
+<script>
+(function(){
     const slider = document.getElementById('fantasySlider');
     if (!slider) return;
 
