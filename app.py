@@ -141,6 +141,8 @@ def init_db():
         db.execute("CREATE INDEX IF NOT EXISTS idx_predictions_user_kickoff ON predictions(user_id,kickoff DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_league_members_user_id ON league_members(user_id,league_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_members_user_id ON h2h_members(user_id,h2h_league_id)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_results_league_player_a ON h2h_results(h2h_league_id,player_a)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_results_league_player_b ON h2h_results(h2h_league_id,player_b)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_messages_league_recent ON h2h_messages(h2h_league_id,id DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_league_messages_league_recent ON league_messages(league_id,id DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_cups_user_recent ON h2h_cups(user_id,awarded_at DESC)")
