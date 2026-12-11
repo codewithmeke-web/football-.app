@@ -38,6 +38,7 @@ API_CACHE_SECONDS = 900
 _api_cache = {}
 _api_lock = Lock()
 _scores_sync_time = 0
+_scores_sync_lock = Lock()
 
 
 class ReturningDictCursor(DictCursor):
@@ -250,23 +251,42 @@ def sync_prediction_scores(matches):
                        (actual, matchday, match_id, actual))
 
 
+def _run_score_sync(matches):
+    """Run score and Head-to-Head database updates away from the page request."""
+    try:
+        try:
+            sync_prediction_scores(matches)
+        except Exception as exc:
+            app.logger.exception("Prediction score sync failed: %s", exc)
+
+        try:
+            sync_h2h_results(matches)
+        except Exception as exc:
+            app.logger.exception("Head-to-Head sync failed: %s", exc)
+    finally:
+        _scores_sync_lock.release()
+
+
 def get_fixtures():
     today = datetime.now(timezone.utc).date()
     season = today.year if today.month >= 7 else today.year - 1
     data, error = football_api(f"/competitions/{COMPETITION}/matches", {"season": season})
     matches = (data or {}).get("matches", [])
+
+    # Never make a visitor wait for database scoring work. Only one sync thread
+    # is allowed per app process, and requests are throttled to once per minute.
     global _scores_sync_time
     now = time.time()
     if matches and now - _scores_sync_time >= 60:
-        try:
-            sync_prediction_scores(matches)
-            try:
-                sync_h2h_results(matches)
-            except Exception as h2h_exc:
-                app.logger.exception("Head-to-Head sync failed: %s", h2h_exc)
+        if _scores_sync_lock.acquire(blocking=False):
             _scores_sync_time = now
-        except Exception as exc:
-            app.logger.exception("Prediction score sync failed: %s", exc)
+            try:
+                Thread(target=_run_score_sync, args=(matches,), daemon=True).start()
+            except Exception:
+                _scores_sync_lock.release()
+                _scores_sync_time = 0
+                app.logger.exception("Could not start background score synchronisation.")
+
     return matches, error
 
 
@@ -1104,10 +1124,9 @@ def join_h2h(invite_code):
 @app.route("/h2h/<int:league_id>",methods=["GET","POST"])
 @login_required
 def h2h_detail(league_id):
-    current_matches,_=get_fixtures()
-    if current_matches:
-        try: sync_h2h_results(current_matches)
-        except Exception as exc: app.logger.exception("Head-to-Head result sync failed: %s",exc)
+    # get_fixtures() schedules score/H2H synchronisation in the background.
+    # Do not repeat the same database work while rendering this page.
+    get_fixtures()
     with get_db() as db:
         comp=db.execute("SELECT * FROM h2h_leagues WHERE id=%s",(league_id,)).fetchone()
         if not comp: abort(404)
