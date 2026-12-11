@@ -38,6 +38,7 @@ COMPETITION = "PL"
 API_CACHE_SECONDS = 900
 _api_cache = {}
 _api_lock = Lock()
+_api_request_locks = {}
 _scores_sync_time = 0
 _scores_sync_lock = Lock()
 
@@ -210,33 +211,59 @@ def _refresh_api_cache(key, path, params):
                 _api_cache[key]["refreshing_at"] = 0
 
 
+def _api_cache_ttl(path):
+    """Keep live scores fresher while caching slower-changing PL data longer."""
+    if path == f"/competitions/{COMPETITION}/matches":
+        return 90
+    if path == f"/competitions/{COMPETITION}/standings":
+        return 900
+    if path.startswith("/matches/"):
+        return 300
+    if path.startswith("/teams/") and path.endswith("/matches"):
+        return 1800
+    return API_CACHE_SECONDS
+
+
 def football_api(path, params=None):
     if not FOOTBALL_API_KEY:
         return None, "Football API key is not configured in Render."
     params = params or {}
     key = (path, tuple(sorted(params.items())))
     now = time.time()
+    ttl = _api_cache_ttl(path)
     with _api_lock:
         cached = _api_cache.get(key)
         if cached:
-            if now - cached["time"] < API_CACHE_SECONDS:
+            if now - cached["time"] < ttl:
                 return cached["data"], None
+            # Serve the last good response immediately while one background
+            # refresh updates it. Page navigation never waits for this refresh.
             if now - cached.get("refreshing_at", 0) > 60:
                 cached["refreshing_at"] = now
                 Thread(target=_refresh_api_cache, args=(key, path, params), daemon=True).start()
             return cached["data"], None
+        # If several visitors open the same page together on a cold cache,
+        # only one of them should call the football-data.org endpoint.
+        request_lock = _api_request_locks.setdefault(key, Lock())
+
     try:
-        response = requests.get(f"{API_BASE}{path}", headers={"X-Auth-Token": FOOTBALL_API_KEY},
-                                params=params, timeout=7)
-        if response.status_code == 403:
-            return None, "Your football-data.org plan may not include this data."
-        if response.status_code == 429:
-            return None, "The football data request limit was reached. Please try again later."
-        response.raise_for_status()
-        data = response.json()
-        with _api_lock:
-            _api_cache[key] = {"time": time.time(), "data": data, "refreshing_at": 0}
-        return data, None
+        with request_lock:
+            # Another request may have filled the cache while this one waited.
+            with _api_lock:
+                cached = _api_cache.get(key)
+                if cached:
+                    return cached["data"], None
+            response = requests.get(f"{API_BASE}{path}", headers={"X-Auth-Token": FOOTBALL_API_KEY},
+                                    params=params, timeout=7)
+            if response.status_code == 403:
+                return None, "Your football-data.org plan may not include this data."
+            if response.status_code == 429:
+                return None, "The football data request limit was reached. Please try again later."
+            response.raise_for_status()
+            data = response.json()
+            with _api_lock:
+                _api_cache[key] = {"time": time.time(), "data": data, "refreshing_at": 0}
+            return data, None
     except requests.RequestException as exc:
         app.logger.warning("Football API request failed: %s", type(exc).__name__)
         return None, "Football data is temporarily unavailable. Please try again shortly."
@@ -788,18 +815,16 @@ def predictions():
             COUNT(*) FILTER(WHERE points=0) AS losses,
             COUNT(*) FILTER(WHERE points IS NOT NULL) AS completed
             FROM predictions WHERE user_id=%s""",(user_id,)).fetchone()
-        leaderboard=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
+        # One aggregate query now supplies both the FF Hub top 20 and the
+        # all-time community records, avoiding a second full predictions scan.
+        community_records=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
             COUNT(p.id) FILTER(WHERE p.points IS NOT NULL) AS games_played,
             COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick IN ('HOME','AWAY')) AS wins,
             COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick='DRAW') AS draws,
             COUNT(p.id) FILTER(WHERE p.points=0) AS losses
             FROM users u LEFT JOIN predictions p ON p.user_id=u.id
-            GROUP BY u.id,u.username ORDER BY points DESC,wins DESC,draws DESC,u.username LIMIT 20""").fetchall()
-        community_records=db.execute("""SELECT u.username,COALESCE(SUM(p.points),0) AS points,
-            COUNT(p.id) FILTER(WHERE p.points IS NOT NULL) AS games_played,
-            COUNT(p.id) FILTER(WHERE p.points=3 AND p.pick IN ('HOME','AWAY')) AS wins
-            FROM users u LEFT JOIN predictions p ON p.user_id=u.id
-            GROUP BY u.id,u.username ORDER BY u.username""").fetchall()
+            GROUP BY u.id,u.username ORDER BY points DESC,wins DESC,draws DESC,u.username""").fetchall()
+        leaderboard=community_records[:20]
         cups=db.execute("""SELECT c.season_label,h.name AS competition,c.awarded_at
             FROM h2h_cups c JOIN h2h_leagues h ON h.id=c.h2h_league_id
             WHERE c.user_id=%s ORDER BY c.awarded_at DESC""",(user_id,)).fetchall()
