@@ -150,6 +150,38 @@ def init_db():
         db.execute("CREATE INDEX IF NOT EXISTS idx_leagues_invite_upper ON leagues(UPPER(invite_code))")
         db.execute("CREATE INDEX IF NOT EXISTS idx_h2h_leagues_invite_upper ON h2h_leagues(UPPER(invite_code))")
 
+        # Football Fortnightly Challenge: separate tables keep normal Fantasy picks untouched.
+        db.execute("""CREATE TABLE IF NOT EXISTS challenge_rounds (
+            id BIGSERIAL PRIMARY KEY, starts_at TIMESTAMPTZ NOT NULL,
+            ends_at TIMESTAMPTZ NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN',
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS challenge_members (
+            user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            joined_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS challenge_matches (
+            id BIGSERIAL PRIMARY KEY,
+            round_id BIGINT NOT NULL REFERENCES challenge_rounds(id) ON DELETE CASCADE,
+            match_id BIGINT NOT NULL, home_team TEXT NOT NULL, away_team TEXT NOT NULL,
+            kickoff TIMESTAMPTZ NOT NULL, status TEXT NOT NULL DEFAULT 'SCHEDULED',
+            UNIQUE(round_id,match_id))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS challenge_picks (
+            id BIGSERIAL PRIMARY KEY,
+            round_id BIGINT NOT NULL REFERENCES challenge_rounds(id) ON DELETE CASCADE,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            match_id BIGINT NOT NULL, pick TEXT NOT NULL CHECK(pick IN ('HOME','DRAW','AWAY')),
+            points INTEGER, created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(round_id,user_id,match_id))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS challenge_titles (
+            id BIGSERIAL PRIMARY KEY,
+            round_id BIGINT NOT NULL REFERENCES challenge_rounds(id) ON DELETE CASCADE,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            title TEXT NOT NULL DEFAULT 'Fortnightly Champion',
+            awarded_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(round_id,user_id))""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_challenge_matches_round ON challenge_matches(round_id,kickoff)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_challenge_picks_round_user ON challenge_picks(round_id,user_id)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_challenge_titles_user ON challenge_titles(user_id,awarded_at DESC)")
+
         admin_username = os.environ.get("ADMIN_USERNAME", "").strip()
         admin_password = os.environ.get("ADMIN_PASSWORD", "")
         if admin_username and admin_password:
@@ -394,6 +426,89 @@ def award_h2h_cups_if_season_ended():
             if winner:
                 db.execute("INSERT INTO h2h_cups(h2h_league_id,user_id,season_label) VALUES(%s,%s,%s) ON CONFLICT(h2h_league_id,season_label) DO NOTHING",
                            (cid,winner["id"],label))
+
+
+def _challenge_sync(round_row, matches):
+    """Update challenge fixtures/results; postponed or cancelled fixtures are removed."""
+    if not round_row:
+        return
+    round_id = int(round_row["id"])
+    api_by_id = {int(m["id"]): m for m in matches if m.get("id")}
+    with get_db() as db:
+        stored = db.execute("SELECT * FROM challenge_matches WHERE round_id=%s ORDER BY kickoff", (round_id,)).fetchall()
+        for row in stored:
+            live = api_by_id.get(int(row["match_id"]))
+            if not live:
+                continue
+            status = live.get("status", "SCHEDULED")
+            if status in ("POSTPONED", "CANCELLED"):
+                db.execute("DELETE FROM challenge_picks WHERE round_id=%s AND match_id=%s", (round_id, row["match_id"]))
+                db.execute("DELETE FROM challenge_matches WHERE id=%s", (row["id"],))
+                continue
+            if status == "FINISHED":
+                score = (live.get("score") or {}).get("fullTime") or {}
+                home, away = score.get("home"), score.get("away")
+                if home is not None and away is not None:
+                    actual = "DRAW" if home == away else ("HOME" if home > away else "AWAY")
+                    db.execute("UPDATE challenge_matches SET status='FINISHED' WHERE id=%s", (row["id"],))
+                    db.execute("UPDATE challenge_picks SET points=CASE WHEN pick=%s THEN 3 ELSE 0 END WHERE round_id=%s AND match_id=%s", (actual, round_id, row["match_id"]))
+            elif status in ("IN_PLAY", "PAUSED", "LIVE"):
+                db.execute("UPDATE challenge_matches SET status=%s WHERE id=%s", (status, row["id"]))
+        remaining = db.execute("SELECT COUNT(*) AS total,COUNT(*) FILTER(WHERE status='FINISHED') AS finished FROM challenge_matches WHERE round_id=%s", (round_id,)).fetchone()
+        ended = datetime.now(timezone.utc) >= round_row["ends_at"]
+        if remaining["total"] and (remaining["finished"] == remaining["total"] or ended):
+            db.execute("UPDATE challenge_rounds SET status='COMPLETE' WHERE id=%s", (round_id,))
+            leaders = db.execute("""SELECT cm.user_id,COALESCE(SUM(cp.points),0) AS total_points
+                FROM challenge_members cm LEFT JOIN challenge_picks cp
+                  ON cp.user_id=cm.user_id AND cp.round_id=%s
+                GROUP BY cm.user_id ORDER BY total_points DESC,cm.user_id""", (round_id,)).fetchall()
+            if leaders:
+                best = int(leaders[0]["total_points"] or 0)
+                for leader in leaders:
+                    if int(leader["total_points"] or 0) != best:
+                        break
+                    db.execute("INSERT INTO challenge_titles(round_id,user_id,title) VALUES(%s,%s,'Fortnightly Champion') ON CONFLICT(round_id,user_id) DO NOTHING", (round_id, leader["user_id"]))
+        elif ended:
+            db.execute("UPDATE challenge_rounds SET status='COMPLETE' WHERE id=%s", (round_id,))
+
+
+def _get_or_create_challenge_round(matches):
+    """Create 14-day rounds on demand and select up to ten upcoming Premier League fixtures."""
+    now = datetime.now(timezone.utc)
+    with get_db() as db:
+        current = db.execute("SELECT * FROM challenge_rounds ORDER BY starts_at DESC LIMIT 1").fetchone()
+    if current and current["ends_at"] <= now:
+        _challenge_sync(current, matches)
+        with get_db() as db:
+            db.execute("UPDATE challenge_rounds SET status='COMPLETE' WHERE id=%s", (current["id"],))
+        current = None
+    if not current:
+        end = now + timedelta(days=14)
+        with get_db() as db:
+            current = db.execute("INSERT INTO challenge_rounds(starts_at,ends_at) VALUES(%s,%s) RETURNING *", (now, end)).fetchone()
+    # Fill a round with the first ten eligible Premier League fixtures in its 14-day window.
+    candidates = []
+    for match in matches:
+        if match.get("status") not in ("SCHEDULED", "TIMED"):
+            continue
+        try:
+            kickoff = datetime.fromisoformat(match["utcDate"].replace("Z", "+00:00"))
+        except (KeyError, ValueError, TypeError):
+            continue
+        if now < kickoff < current["ends_at"]:
+            candidates.append((kickoff, match))
+    candidates.sort(key=lambda item: item[0])
+    with get_db() as db:
+        existing = db.execute("SELECT COUNT(*) FROM challenge_matches WHERE round_id=%s", (current["id"],)).fetchone()[0]
+        for kickoff, match in candidates:
+            if existing >= 10:
+                break
+            inserted = db.execute("""INSERT INTO challenge_matches(round_id,match_id,home_team,away_team,kickoff)
+                VALUES(%s,%s,%s,%s,%s) ON CONFLICT(round_id,match_id) DO NOTHING RETURNING id""",
+                (current["id"], int(match["id"]), match["homeTeam"]["name"], match["awayTeam"]["name"], kickoff)).fetchone()
+            if inserted:
+                existing += 1
+    return current
 
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -884,7 +999,7 @@ def predictions():
         except (KeyError, ValueError, TypeError):
             kickoff_local = "--:--"
         fantasy_matches.append({"id":mid,"home":m["homeTeam"].get("shortName") or m["homeTeam"]["name"],"home_name":m["homeTeam"]["name"],"home_crest":m["homeTeam"].get("crest"),"away":m["awayTeam"].get("shortName") or m["awayTeam"]["name"],"away_name":m["awayTeam"]["name"],"away_crest":m["awayTeam"].get("crest"),"kickoff":m["utcDate"],"kickoff_local":kickoff_local,"pick":my_picks.get(mid),"percentages":pct,"has_community_picks":total>0})
-    content="""<h2>🏆 Fantasy</h2><p class="small">Make predictions, earn points and compete with other players.</p><div class="fantasy-tabs"><button class="tab active" data-index="0" type="button">My Predictions</button><button class="tab" data-index="1" type="button">Games &amp; Points</button><button class="tab" data-index="2" type="button">My Cups</button><button class="tab" data-index="3" type="button">FF Hub</button></div><div class="slider" id="fantasySlider">
+    content="""<h2>🏆 Fantasy</h2><p class="small">Make predictions, earn points and compete with other players.</p><p><a class="btn" href="{{ url_for('fortnightly_challenge') }}">🏆 Football Fortnightly Challenge</a></p><div class="fantasy-tabs"><button class="tab active" data-index="0" type="button">My Predictions</button><button class="tab" data-index="1" type="button">Games &amp; Points</button><button class="tab" data-index="2" type="button">My Cups</button><button class="tab" data-index="3" type="button">FF Hub</button></div><div class="slider" id="fantasySlider">
     <section class="slide"><div class="week">{% if previous_week %}<a href="{{ url_for('predictions',gameweek=previous_week) }}">← Previous</a>{% else %}<span></span>{% endif %}<b>Gameweek {{ selected or 'Upcoming' }}</b>{% if next_week %}<a href="{{ url_for('predictions',gameweek=next_week) }}">Next →</a>{% else %}<span></span>{% endif %}</div><p class="small">Choose your result for each match. Your choices save automatically.</p>{% if error %}<div class="flash warning">{{ error }}</div>{% endif %}
     {% if fantasy_matches %}<div class="prediction-progress"><div><b><span id="predictionDone">{{ fantasy_matches|selectattr('pick')|list|length }}</span> / {{ fantasy_matches|length }}</b><span class="small"> matches predicted</span></div><span class="small" id="predictionProgressLabel">{% if fantasy_matches|selectattr('pick')|list|length == fantasy_matches|length %}All predictions complete{% else %}Complete your gameweek picks{% endif %}</span><div class="prediction-progress-track"><span id="predictionProgressFill" style="width:{{ (fantasy_matches|selectattr('pick')|list|length * 100 / fantasy_matches|length)|round|int }}%"></span></div></div><div class="fantasy-match-scroll"><form method="post" id="predictionForm"><input type="hidden" name="gameweek" value="{{ selected or '' }}">{% for m in fantasy_matches %}<div class="fantasy-card" data-match-id="{{ m.id }}"><div class="prediction-kickoff"><span>MATCH {{ loop.index }}</span><b>{{ m.kickoff_local }}</b></div><div class="fantasy-grid"><b class="club-line" style="justify-content:center">{% if m.home_crest %}<img class="club-badge" src="{{ m.home_crest|e }}" alt="{{ m.home_name|e }} badge" loading="lazy" decoding="async">{% else %}<span>⚽</span>{% endif %}<span class="club-name">{{ m.home }}</span></b><b class="draw-heading">DRAW</b><b class="club-line" style="justify-content:center">{% if m.away_crest %}<img class="club-badge" src="{{ m.away_crest|e }}" alt="{{ m.away_name|e }} badge" loading="lazy" decoding="async">{% else %}<span>⚽</span>{% endif %}<span class="club-name">{{ m.away }}</span></b></div><div class="percentages"><span>{{ m.percentages.HOME }}%</span><span>{{ m.percentages.DRAW }}%</span><span>{{ m.percentages.AWAY }}%</span></div><div class="percent-track"><span class="home-share" style="width:{{ m.percentages.HOME }}%"></span><span class="draw-share" style="width:{{ m.percentages.DRAW }}%"></span><span class="away-share" style="width:{{ m.percentages.AWAY }}%"></span></div><div class="radio-grid">{% for value in ['HOME','DRAW','AWAY'] %}<label title="{{ value }}" class="{% if m.pick==value %}chosen{% endif %}"><input type="radio" name="pick_{{ m.id }}" value="{{ value }}" {% if m.pick==value %}checked{% endif %}>{% if value=='HOME' %}{% if m.home_crest %}<img class="club-badge club-badge-sm" src="{{ m.home_crest|e }}" alt="" loading="lazy" decoding="async">{% endif %}{{ m.home }}{% elif value=='AWAY' %}{% if m.away_crest %}<img class="club-badge club-badge-sm" src="{{ m.away_crest|e }}" alt="" loading="lazy" decoding="async">{% endif %}{{ m.away }}{% else %}Draw{% endif %}</label>{% endfor %}</div><div class="small prediction-save-status" aria-live="polite" style="min-height:16px;text-align:center">{% if m.pick %}✓ Saved{% else %}Choose your prediction{% endif %}</div></div>{% endfor %}<p class="small" id="predictionSaveNotice" aria-live="polite" style="text-align:center;min-height:18px">Your choices save automatically when tapped.</p><noscript><button style="width:100%" type="submit">Save Predictions</button></noscript></form></div>{% else %}<p class="small">No upcoming matches are available for predictions.</p>{% endif %}</section>
     <section class="slide"><h3>Games &amp; Points</h3><p class="small">Your personal performance and prediction history.</p><div class="stats-grid">{% for value,label in [(stats.completed,'Games Played'),(stats.total_points,'Total Points'),(stats.wins,'Wins'),(stats.draws,'Draws'),(stats.losses,'Losses')] %}<div class="stat"><strong>{{ value }}</strong>{{ label }}</div>{% endfor %}</div><h3>My Prediction History</h3>{% for p in my_rows[:20] %}<div class="result"><span><b class="club-line">{% if p.home_crest %}<img class="club-badge club-badge-sm" src="{{ p.home_crest|e }}" alt="" loading="lazy" decoding="async">{% endif %}{{ p.home_team }} vs {% if p.away_crest %}<img class="club-badge club-badge-sm" src="{{ p.away_crest|e }}" alt="" loading="lazy" decoding="async">{% endif %}{{ p.away_team }}</b><br><small class="small">{{ p.pick }}</small></span><b>{% if p.points is none %}Pending{% elif p.points==3 %}+3 pts{% else %}0 pts{% endif %}</b></div>{% else %}<p class="small">No predictions made yet.</p>{% endfor %}</section>
@@ -1014,6 +1129,85 @@ def predictions():
 })();
 </script>"""
     return page("Fantasy",content,error=error,fantasy_matches=fantasy_matches,selected=selected,previous_week=previous_week,next_week=next_week,stats=stats,my_rows=my_rows,leaderboard=leaderboard,cups=cups,cup_competitions=cup_competitions,cup_seasons=cup_seasons,record_points=record_points,record_wins=record_wins,record_games=record_games,community_position=community_position,community_size=community_size)
+
+
+@app.route("/challenge", methods=["GET", "POST"])
+@login_required
+def fortnightly_challenge():
+    matches, api_error = get_fixtures()
+    round_row = _get_or_create_challenge_round(matches)
+    _challenge_sync(round_row, matches)
+    user_id = int(session["user_id"])
+    if request.method == "POST":
+        action = request.form.get("action", "")
+        if action == "join":
+            with get_db() as db:
+                db.execute("INSERT INTO challenge_members(user_id) VALUES(%s) ON CONFLICT(user_id) DO NOTHING", (user_id,))
+            flash("You have joined the Football Fortnightly Challenge. You will be entered automatically in future rounds.", "success")
+            return redirect(url_for("fortnightly_challenge"))
+        if action == "leave":
+            with get_db() as db:
+                db.execute("DELETE FROM challenge_members WHERE user_id=%s", (user_id,))
+            flash("You have left the challenge. You can rejoin later.", "success")
+            return redirect(url_for("fortnightly_challenge"))
+        if action == "save":
+            with get_db() as db:
+                member = db.execute("SELECT user_id FROM challenge_members WHERE user_id=%s", (user_id,)).fetchone()
+                if not member:
+                    flash("Join the challenge first to submit predictions.", "warning")
+                    return redirect(url_for("fortnightly_challenge"))
+                allowed = db.execute("SELECT match_id,kickoff FROM challenge_matches WHERE round_id=%s AND status IN ('SCHEDULED','TIMED')", (round_row["id"],)).fetchall()
+                for fixture in allowed:
+                    mid = int(fixture["match_id"])
+                    pick = request.form.get(f"pick_{mid}")
+                    if pick not in ("HOME", "DRAW", "AWAY") or fixture["kickoff"] <= datetime.now(timezone.utc):
+                        continue
+                    db.execute("""INSERT INTO challenge_picks(round_id,user_id,match_id,pick,points)
+                        VALUES(%s,%s,%s,%s,NULL) ON CONFLICT(round_id,user_id,match_id)
+                        DO UPDATE SET pick=EXCLUDED.pick WHERE challenge_picks.points IS NULL""",
+                        (round_row["id"], user_id, mid, pick))
+            flash("Your challenge predictions have been saved. Missed matches remain at zero points.", "success")
+            return redirect(url_for("fortnightly_challenge"))
+
+    with get_db() as db:
+        joined = bool(db.execute("SELECT user_id FROM challenge_members WHERE user_id=%s", (user_id,)).fetchone())
+        fixtures = db.execute("""SELECT cm.*,cp.pick,cp.points FROM challenge_matches cm
+            LEFT JOIN challenge_picks cp ON cp.round_id=cm.round_id AND cp.match_id=cm.match_id AND cp.user_id=%s
+            WHERE cm.round_id=%s ORDER BY cm.kickoff""", (user_id, round_row["id"])).fetchall()
+        leaderboard = db.execute("""SELECT u.username,COALESCE(SUM(cp.points),0) AS points,
+            COUNT(cp.id) FILTER(WHERE cp.points IS NOT NULL) AS played,
+            EXISTS(SELECT 1 FROM challenge_titles ct WHERE ct.user_id=u.id) AS has_title
+            FROM challenge_members m JOIN users u ON u.id=m.user_id
+            LEFT JOIN challenge_picks cp ON cp.user_id=m.user_id AND cp.round_id=%s
+            GROUP BY u.id,u.username ORDER BY points DESC,u.username""", (round_row["id"],)).fetchall()
+        titles = db.execute("SELECT COUNT(*) FROM challenge_titles WHERE user_id=%s", (user_id,)).fetchone()[0]
+        my_title = db.execute("SELECT title FROM challenge_titles WHERE round_id=%s AND user_id=%s", (round_row["id"], user_id)).fetchone()
+    kenya_tz = timezone(timedelta(hours=3))
+    fixture_view = []
+    for fixture in fixtures:
+        item = dict(fixture)
+        item["kickoff_local"] = fixture["kickoff"].astimezone(kenya_tz).strftime("%a %d %b · %H:%M")
+        fixture_view.append(item)
+    content = """<section class='panel'>
+      <h2>🏆 Football Fortnightly Challenge</h2>
+      <p class='small'>A Premier League challenge every 14 days. Predict 10 matches, earn 3 points for each correct result, and compete for the Fortnightly Champion title.</p>
+      <div class='grid'><div><b>{{ fixture_view|length }} / 10</b><p class='small'>Challenge matches</p></div><div><b>{{ titles }}</b><p class='small'>Titles you have won</p></div></div>
+      <p class='small'>No entry fees and no cash prizes. Winners receive the title; tied winners share it. Postponed or cancelled matches are removed. Missed predictions score zero, and you may leave or rejoin at any time.</p>
+      {% if my_title %}<p class='tag'>🏆 {{ my_title.title }}</p>{% endif %}
+      {% if not joined %}<form method='post'><input type='hidden' name='action' value='join'><button type='submit'>Join challenge</button></form>{% else %}<span class='tag'>✓ You are a challenge member — future rounds are automatic</span><form method='post' style='margin-top:10px'><input type='hidden' name='action' value='leave'><button class='secondary' type='submit'>Leave challenge</button></form>{% endif %}
+      <p class='small'>Round status: {{ round_row.status }} · Ends {{ round_row.ends_at.astimezone(kenya_tz).strftime('%d %b %Y, %H:%M') }} (Kenya time)</p>
+      {% if api_error %}<p class='small'>{{ api_error }}</p>{% endif %}
+    </section>
+    {% if joined %}<section class='panel'><h3>Your challenge predictions</h3>
+      {% if fixture_view %}<form method='post'><input type='hidden' name='action' value='save'>
+      {% for m in fixture_view %}<div class='fantasy-card'><div class='small'>MATCH {{ loop.index }} · {{ m.kickoff_local }}</div><div class='result'><b>{{ m.home_team }}</b><span>vs</span><b>{{ m.away_team }}</b></div>
+      {% if m.status in ['SCHEDULED','TIMED'] and m.kickoff > now %}<div class='radio-grid'>{% for v,label in [('HOME',m.home_team),('DRAW','Draw'),('AWAY',m.away_team)] %}<label><input type='radio' name='pick_{{ m.match_id }}' value='{{ v }}' {% if m.pick==v %}checked{% endif %}>{{ label }}</label>{% endfor %}</div>{% else %}<p class='small'>{% if m.status=='FINISHED' %}Finished · {% if m.points is not none %}{{ m.points }} points{% else %}Result pending sync{% endif %}{% else %}{{ m.status }}{% endif %}</p>{% endif %}</div>{% endfor %}
+      <button type='submit'>Save challenge predictions</button></form>{% else %}<p class='small'>The next eligible Premier League fixtures will appear here when the fixture list is available.</p>{% endif %}
+    </section>{% endif %}
+    <section class='panel'><h3>Round leaderboard</h3>{% for player in leaderboard %}<div class='result'><span>{{ loop.index }}. {{ player.username }}{% if player.has_title %} <span class='tag'>🏆 Fortnightly Champion</span>{% endif %}</span><b>{{ player.points }} pts</b></div>{% else %}<p class='small'>Join the challenge to appear on the leaderboard.</p>{% endfor %}</section>"""
+    return page("Fortnightly Challenge", content, fixture_view=fixture_view, joined=joined,
+                titles=titles, my_title=my_title, round_row=round_row, leaderboard=leaderboard,
+                api_error=api_error, kenya_tz=kenya_tz, now=datetime.now(timezone.utc))
 
 
 @app.route("/clubs",methods=["GET","POST"])
