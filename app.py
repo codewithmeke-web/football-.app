@@ -133,6 +133,15 @@ def init_db():
             user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             message TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
         db.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ")
+        db.execute("""CREATE TABLE IF NOT EXISTS notifications (
+            id BIGSERIAL PRIMARY KEY,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            category TEXT NOT NULL DEFAULT 'general', title TEXT NOT NULL,
+            body TEXT NOT NULL, target_url TEXT, event_key TEXT NOT NULL,
+            is_read BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(user_id,event_key))""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_notifications_user_recent ON notifications(user_id,created_at DESC)")
 
         # Additive indexes for the most frequently filtered and sorted queries.
         # These improve lookups without changing or deleting any existing records.
@@ -305,6 +314,13 @@ def football_api(path, params=None):
         return None, "The football data provider returned an unreadable response."
 
 
+def create_notification(db, user_id, category, title, body, event_key, target_url=None):
+    """Store one deduplicated in-app notification for a user."""
+    db.execute("""INSERT INTO notifications(user_id,category,title,body,target_url,event_key)
+        VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(user_id,event_key) DO NOTHING""",
+        (user_id, category, title[:120], body[:500], target_url, event_key[:220]))
+
+
 def sync_prediction_scores(matches):
     """Recalculate only predictions for finished matches present in the API response."""
     finished = []
@@ -326,6 +342,12 @@ def sync_prediction_scores(matches):
                          WHERE match_id=%s AND (points IS DISTINCT FROM CASE WHEN pick=%s THEN 3 ELSE 0 END
                          OR matchday IS NULL OR matchday=0)""",
                        (actual, matchday, match_id, actual))
+            predicted=db.execute("SELECT user_id,home_team,away_team,pick FROM predictions WHERE match_id=%s",(match_id,)).fetchall()
+            for row in predicted:
+                outcome = "Correct prediction — +3 points." if row["pick"]==actual else "Your prediction was incorrect — 0 points."
+                create_notification(db,row["user_id"],"results","Match result confirmed",
+                    f"{row['home_team']} vs {row['away_team']}: {outcome}",
+                    f"result:{match_id}","/predictions")
 
 
 def _run_score_sync(matches):
@@ -902,7 +924,14 @@ def predictions():
     idx=weeks.index(selected) if selected in weeks else -1
     previous_week=weeks[idx-1] if idx>0 else None
     next_week=weeks[idx+1] if 0<=idx<len(weeks)-1 else None
-    week_matches=[m for m in future if m.get("matchday")==selected][:10] if selected is not None else future[:10]
+    unlocked_future=[]
+    for match in future:
+        try:
+            if datetime.fromisoformat(match["utcDate"].replace("Z","+00:00"))-timedelta(hours=2)>now:
+                unlocked_future.append(match)
+        except (KeyError,ValueError,TypeError):
+            continue
+    week_matches=[m for m in unlocked_future if m.get("matchday")==selected][:10] if selected is not None else unlocked_future[:10]
     user_id=session["user_id"]
     if request.method=="POST" and request.is_json:
         data=request.get_json(silent=True) or {}
@@ -917,8 +946,8 @@ def predictions():
         if not live_match:
             return jsonify(success=False,message="This match is no longer available for predictions."),409
         kickoff=datetime.fromisoformat(live_match["utcDate"].replace("Z","+00:00"))
-        if kickoff<=datetime.now(timezone.utc):
-            return jsonify(success=False,message="Predictions are closed for this match."),409
+        if kickoff-timedelta(hours=2)<=datetime.now(timezone.utc):
+            return jsonify(success=False,message="Predictions are locked two hours before kick-off."),409
         with get_db() as db:
             saved=db.execute("""INSERT INTO predictions(user_id,match_id,home_team,away_team,kickoff,pick,points,matchday)
                 VALUES(%s,%s,%s,%s,%s,%s,NULL,%s)
@@ -941,7 +970,7 @@ def predictions():
         with get_db() as db:
             for m in week_matches:
                 mid=int(m["id"]); live=current_by_id.get(mid)
-                if not live or live.get("status") not in ("SCHEDULED","TIMED") or datetime.fromisoformat(live["utcDate"].replace("Z","+00:00"))<=datetime.now(timezone.utc):
+                if not live or live.get("status") not in ("SCHEDULED","TIMED") or datetime.fromisoformat(live["utcDate"].replace("Z","+00:00"))-timedelta(hours=2)<=datetime.now(timezone.utc):
                     continue
                 db.execute("""INSERT INTO predictions(user_id,match_id,home_team,away_team,kickoff,pick,points,matchday)
                     VALUES(%s,%s,%s,%s,%s,%s,NULL,%s)
@@ -950,6 +979,16 @@ def predictions():
                     (user_id,mid,m["homeTeam"]["name"],m["awayTeam"]["name"],m["utcDate"],picks[mid],int(m.get("matchday") or 0)))
         flash("Your predictions have been saved. Predictions for matches that have started were not changed.","success")
         return redirect(url_for("predictions",gameweek=selected))
+    # Create one in-app reminder during the two-hour pre-kickoff lock window.
+    reminder_now=datetime.now(timezone.utc)
+    with get_db() as db:
+        for match in future:
+            try: kickoff=datetime.fromisoformat(match["utcDate"].replace("Z","+00:00"))
+            except (KeyError,ValueError,TypeError): continue
+            if timedelta(0) < kickoff-reminder_now <= timedelta(hours=2):
+                create_notification(db,user_id,"deadline","Prediction deadline approaching",
+                    f"Predictions for {match['homeTeam']['name']} vs {match['awayTeam']['name']} lock two hours before kick-off.",
+                    f"deadline:{int(match['id'])}","/predictions")
     # Fantasy history and Games & Points are calculated per 10-match round,
     # not from the player's entire season total.
     round_matches=[m for m in matches if selected is not None and m.get("matchday")==selected][:10]
@@ -1457,6 +1496,10 @@ def join_h2h(invite_code):
                 return redirect(url_for("leagues",tab="head-to-head"))
             if not existing:
                 db.execute("INSERT INTO h2h_members(h2h_league_id,user_id) VALUES(%s,%s) ON CONFLICT DO NOTHING",(comp["id"],session["user_id"]))
+                username=db.execute("SELECT username FROM users WHERE id=%s",(session["user_id"],)).fetchone()["username"]
+                recipients=db.execute("SELECT user_id FROM h2h_members WHERE h2h_league_id=%s AND user_id<>%s",(comp["id"],session["user_id"])).fetchall()
+                for recipient in recipients:
+                    create_notification(db,recipient["user_id"],"league","New Head-to-Head player",f"{username} joined {comp['name']}.",f"h2h-join:{comp['id']}:{session['user_id']}",url_for("h2h_detail",league_id=comp["id"]))
         session.pop("pending_h2h_invite_code",None)
         flash("You are already a member of this Head-to-Head league." if existing else "You joined the Head-to-Head league!","success")
         return redirect(url_for("h2h_detail",league_id=comp["id"]))
@@ -1493,6 +1536,10 @@ def h2h_detail(league_id):
             message=request.form.get("message","").strip()
             if message:
                 db.execute("INSERT INTO h2h_messages(h2h_league_id,user_id,message) VALUES(%s,%s,%s)",(league_id,session["user_id"],message[:500]))
+                sender=db.execute("SELECT username FROM users WHERE id=%s",(session["user_id"],)).fetchone()["username"]
+                recipients=db.execute("SELECT user_id FROM h2h_members WHERE h2h_league_id=%s AND user_id<>%s",(league_id,session["user_id"])).fetchall()
+                for recipient in recipients:
+                    create_notification(db,recipient["user_id"],"league","New Head-to-Head chat message",f"{sender} posted in {comp['name']}.",f"h2h-chat:{league_id}:{int(time.time())}:{recipient['user_id']}",url_for("h2h_detail",league_id=league_id)+"#chat")
             return redirect(url_for("h2h_detail",league_id=league_id)+"#chat")
         members=db.execute("""SELECT u.id,u.username,COALESCE(SUM(r.points_a) FILTER(WHERE r.player_a=u.id),0)+COALESCE(SUM(r.points_b) FILTER(WHERE r.player_b=u.id),0) AS h2h_points,
             COALESCE(SUM(r.correct_a) FILTER(WHERE r.player_a=u.id),0)+COALESCE(SUM(r.correct_b) FILTER(WHERE r.player_b=u.id),0) AS correct
@@ -1522,7 +1569,12 @@ def join_league(invite_code):
         content="""<section class="panel auth"><h2>Join {{ league.name }}</h2><p>You have been invited to join this {{ league.visibility }} league.</p><form method="post"><button type="submit">Join League</button></form><a href="{{ url_for('leagues') }}">Maybe later</a></section>"""
         return page("Join League",content,league=league)
     with get_db() as db:
-        db.execute("INSERT INTO league_members(league_id,user_id) VALUES(%s,%s) ON CONFLICT(league_id,user_id) DO NOTHING",(league["id"],session["user_id"]))
+        inserted=db.execute("INSERT INTO league_members(league_id,user_id) VALUES(%s,%s) ON CONFLICT(league_id,user_id) DO NOTHING RETURNING user_id",(league["id"],session["user_id"])).fetchone()
+        if inserted:
+            username=db.execute("SELECT username FROM users WHERE id=%s",(session["user_id"],)).fetchone()["username"]
+            recipients=db.execute("SELECT user_id FROM league_members WHERE league_id=%s AND user_id<>%s",(league["id"],session["user_id"])).fetchall()
+            for recipient in recipients:
+                create_notification(db,recipient["user_id"],"league","New league member",f"{username} joined {league['name']}.",f"league-join:{league['id']}:{session['user_id']}",url_for("league_detail",league_id=league["id"]))
     session.pop("pending_invite_code",None); flash("You have joined the league!","success")
     return redirect(url_for("league_detail",league_id=league["id"]))
 
@@ -1558,6 +1610,10 @@ def league_detail(league_id):
             message=request.form.get("message","").strip()
             if message:
                 db.execute("INSERT INTO league_messages(league_id,user_id,message) VALUES(%s,%s,%s)",(league_id,session["user_id"],message[:500]))
+                sender=db.execute("SELECT username FROM users WHERE id=%s",(session["user_id"],)).fetchone()["username"]
+                recipients=db.execute("SELECT user_id FROM league_members WHERE league_id=%s AND user_id<>%s",(league_id,session["user_id"])).fetchall()
+                for recipient in recipients:
+                    create_notification(db,recipient["user_id"],"league","New league chat message",f"{sender} posted in {league['name']}.",f"league-chat:{league_id}:{int(time.time())}:{recipient['user_id']}",url_for("league_detail",league_id=league_id)+"#league-chat")
             return redirect(url_for("league_detail",league_id=league_id)+"#league-chat")
         chat_messages=db.execute("SELECT m.message,m.created_at,m.user_id,u.username FROM league_messages m JOIN users u ON u.id=m.user_id WHERE m.league_id=%s ORDER BY m.id DESC LIMIT 50",(league_id,)).fetchall()
         total=db.execute("SELECT COUNT(*) FROM league_members WHERE league_id=%s",(league_id,)).fetchone()[0]
@@ -1589,6 +1645,24 @@ def league_detail(league_id):
     return page("League",content,league=league,total=total,leaderboard=leaderboard,my_predictions=my_predictions,members=members,chat_messages=chat_messages,show_all=show_all,invite_link=invite_link,tab=tab,page_number=page_number,offset=offset,current_user_id=session["user_id"],shared_games=shared_games)
 
 
+@app.route("/notifications", methods=["GET","POST"])
+@login_required
+def notifications_page():
+    user_id=session["user_id"]
+    with get_db() as db:
+        if request.method=="POST":
+            action=request.form.get("action")
+            if action=="read-all":
+                db.execute("UPDATE notifications SET is_read=TRUE WHERE user_id=%s",(user_id,))
+            elif action=="read":
+                db.execute("UPDATE notifications SET is_read=TRUE WHERE id=%s AND user_id=%s",(request.form.get("notification_id"),user_id))
+        rows=db.execute("SELECT * FROM notifications WHERE user_id=%s ORDER BY created_at DESC LIMIT 100",(user_id,)).fetchall()
+        unread=db.execute("SELECT COUNT(*) FROM notifications WHERE user_id=%s AND is_read=FALSE",(user_id,)).fetchone()[0]
+    content="""<section class='panel'><div class='result'><span><h2 style='margin:0'>🔔 Notifications</h2><small class='small'>{{ unread }} unread</small></span><form method='post'><input type='hidden' name='action' value='read-all'><button class='secondary' type='submit'>Mark all read</button></form></div>
+    {% for n in rows %}<article class='panel' style='margin:10px 0;background:{% if n.is_read %}#0b2030{% else %}#153b37{% endif %}'><div class='result' style='border:0;padding:0'><span class='tag'>{{ n.category|title }}</span><small class='small'>{{ n.created_at }}</small></div><h3>{{ n.title }}</h3><p>{{ n.body }}</p><div class='result' style='border:0;padding-bottom:0'>{% if n.target_url %}<a class='btn' href='{{ n.target_url }}'>Open</a>{% endif %}{% if not n.is_read %}<form method='post'><input type='hidden' name='action' value='read'><input type='hidden' name='notification_id' value='{{ n.id }}'><button class='secondary' type='submit'>Mark read</button></form>{% endif %}</div></article>{% else %}<p class='small'>You are all caught up. New reminders and match updates will appear here.</p>{% endfor %}</section>"""
+    return page("Notifications",content,rows=rows,unread=unread)
+
+
 @app.route("/news")
 def news_page():
     with get_db() as db: news=db.execute("SELECT * FROM news ORDER BY id DESC").fetchall()
@@ -1598,7 +1672,7 @@ def news_page():
 @app.route("/settings")
 @login_required
 def settings():
-    content="""<section class="panel"><h2>⚙️ Settings</h2><p>Manage your Football Hub account.</p><div class="result"><b>Profile</b><a class="btn" href="{{ url_for('profile') }}">Open</a></div><div class="result"><b>Clubs</b><a class="btn" href="{{ url_for('clubs') }}">Manage</a></div><div class="result"><b>Logout</b><form method="post" action="{{ url_for('logout') }}"><button class="secondary">Logout</button></form></div></section>"""
+    content="""<section class="panel"><h2>⚙️ Settings</h2><p>Manage your Football Hub account.</p><div class="result"><b>🔔 Notifications</b><a class="btn" href="{{ url_for('notifications_page') }}">Open</a></div><div class="result"><b>Profile</b><a class="btn" href="{{ url_for('profile') }}">Open</a></div><div class="result"><b>Clubs</b><a class="btn" href="{{ url_for('clubs') }}">Manage</a></div><div class="result"><b>Logout</b><form method="post" action="{{ url_for('logout') }}"><button class="secondary">Logout</button></form></div></section>"""
     return page("Settings",content)
 
 
