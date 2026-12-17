@@ -541,7 +541,7 @@ def _get_or_create_challenge_round(matches):
     return current
 
 
-PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="google-site-verification" content="DYBh16ZsNKAZpLUhejXtcIW8Y7oqJf9UJybN-1HC8SE" />
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="google-adsense-account" content="ca-pub-2669713529499623">
 <title>{{ title }} | Football Hub</title>
